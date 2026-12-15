@@ -1,5 +1,14 @@
 # 更新日志
 
+## v1.5.4（2026-12-15）中文路径修复 + 判题 Python 探测 + 保存状态
+- 修复中文用户名机器判题 `os error 3`：`find_tool` 不再解析 GBK 编码的 `where.exe` 输出，改为直接遍历 PATH 目录（附带不再弹出控制台窗口）
+- Python 自动探测：优先选择能 `import pandas` 的解释器，并把它的目录注入终端 PATH（一键运行不再撞上没装 pandas 的 venv / 商店占位符）
+- 判题/编译子进程加 `CREATE_NO_WINDOW`，加载模块时不再闪黑窗
+- 编辑器新增「保存」按钮 + 「已保存 HH:MM / 未保存」状态
+- 设置弹窗新增「工作区」区块：显示当前路径、更换工作区、更新教学材料（覆盖前备份）
+- 学习记录持久化回归测试（重启后 solved_ids / mistakes / teach_state 仍在）
+- DeepSeek 预设默认模型改为 deepseek-flash
+
 ## v1.5.0（2026-11-23）语言包插件化 + 插件规范
 - 语言模块插件化：基础包 15MB + 按需安装语言包（python/c-cpp/java/go/node）
 - **PLUGIN_SPEC.md v1**：第三方语言零改动接入（judge 执行器注册表）

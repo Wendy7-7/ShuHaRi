@@ -620,3 +620,55 @@ pub fn delete_questions_by_langs(db: &Db, langs: Vec<String>) -> Result<usize, S
         Ok(n as usize)
     })
 }
+
+#[cfg(test)]
+mod persistence_tests {
+    use super::*;
+
+    /// P1 门槛：应用重启（关闭并重新打开数据库）后，学习记录仍然正确
+    #[test]
+    fn progress_survives_reopen() {
+        let path = std::env::temp_dir().join(format!("shuhari_progress_test_{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = open(&path).unwrap();
+            conn.execute(
+                "INSERT INTO kv(key,value) VALUES('solved_ids', ?1) ON CONFLICT(key) DO UPDATE SET value=?1",
+                params!["[\"py-mcm-01\"]"],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO kv(key,value) VALUES('teach_state', ?1) ON CONFLICT(key) DO UPDATE SET value=?1",
+                params!["{\"hintLevel\":2,\"failStreak\":2}"],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT OR IGNORE INTO mistakes(question_id,reason,created_at,resolved) VALUES('py-mcm-02','判题失败','2026-12-15T00:00:00Z',0)",
+                [],
+            )
+            .unwrap();
+        }
+        {
+            let conn = open(&path).unwrap();
+            let solved: String = conn
+                .query_row("SELECT value FROM kv WHERE key='solved_ids'", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(solved, "[\"py-mcm-01\"]");
+            let teach: String = conn
+                .query_row("SELECT value FROM kv WHERE key='teach_state'", [], |r| r.get(0))
+                .unwrap();
+            assert!(teach.contains("hintLevel"));
+            let n: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM mistakes WHERE question_id='py-mcm-02' AND resolved=0",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 1);
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+        let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+    }
+}

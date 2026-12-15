@@ -76,6 +76,12 @@ fn read_capped(mut pipe: impl Read, limit: usize) -> String {
 
 /// 分线程处理三个管道；超时后终止进程，并保留真实退出状态或等待错误。
 fn run_cmd(mut cmd: Command, stdin_data: Option<String>, timeout: Duration) -> RunOutcome {
+    // GUI 应用里 spawn 控制台程序会闪出黑窗；统一加 CREATE_NO_WINDOW 隐藏
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

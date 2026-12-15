@@ -1,6 +1,7 @@
 import { useT } from "../i18n";
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { useApp } from "../store";
 
@@ -19,9 +20,9 @@ const PRESETS: Record<
   deepseek: {
     label: "DeepSeek",
     base: "https://api.deepseek.com/v1",
-    model: "deepseek-chat",
+    model: "deepseek-flash",
     url: "https://platform.deepseek.com",
-    tip: "注册后登录平台 → 左侧「API keys」→ 创建 → 复制。deepseek-chat 是动态别名，会自动指向官网当前推荐的最新模型。",
+    tip: "注册后登录平台 → 左侧「API keys」→ 创建 → 复制。旧模型名 deepseek-chat 已停用，默认用 deepseek-flash（V4.1-Flash）。",
   },
   kimi: {
     label: "Kimi 月之暗面",
@@ -43,6 +44,8 @@ export default function SettingsDialog() {
   const t = useT();
   const open = useApp((s) => s.settingsOpen);
   const setOpen = useApp((s) => s.setSettingsOpen);
+  const workspace = useApp((s) => s.workspace);
+  const setWorkspace = useApp((s) => s.setWorkspace);
   const [preset, setPreset] = useState<string>("glm");
   const [base, setBase] = useState("");
   const [key, setKey] = useState("");
@@ -58,6 +61,22 @@ export default function SettingsDialog() {
   const [nickname, setNickname] = useState("");
   const [coachName, setCoachName] = useState("");
   const [coachStyle, setCoachStyle] = useState("gentle");
+  const [confirmSync, setConfirmSync] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+
+  const runSync = async () => {
+    setSyncMsg("更新中…");
+    try {
+      const r = await api.syncTeachingMaterials(workspace);
+      setSyncMsg(
+        r.same
+          ? "这个工作区就是内置模板，无需更新"
+          : `已更新 ${r.updated} 个文件${r.skipped ? `（${r.skipped} 个已是最新）` : ""}${r.backup ? `，旧文件备份在 ${r.backup}` : ""}`,
+      );
+    } catch (e) {
+      setSyncMsg("更新失败：" + String(e).slice(0, 120));
+    }
+  };
 
   const applyAccent = (c: string) => {
     document.documentElement.style.setProperty("--accent", c);
@@ -136,7 +155,36 @@ export default function SettingsDialog() {
   return (
     <div className="modal-mask" onClick={() => setOpen(false)}>
       <div className="modal settings-modal" onClick={(e) => e.stopPropagation()}>
-        <h3>{t("个性化")}</h3>
+        <h3>{t("工作区")}</h3>
+        <label>{t("当前工作区（教材、题库和你的代码都在这里）")}</label>
+        <div className="ws-switch-row">
+          <code className="ws-switch-path" title={workspace}>{workspace}</code>
+          <button
+            className="btn-sm"
+            onClick={async () => {
+              const dir = await openDialog({ directory: true });
+              if (typeof dir === "string" && dir) {
+                setWorkspace(dir);
+                api.kvSet("workspace", dir).catch(() => {});
+              }
+            }}
+          >
+            {t("更换工作区")}
+          </button>
+        </div>
+        <div className="ws-switch-row">
+          {!confirmSync ? (
+            <button className="btn-sm" onClick={() => setConfirmSync(true)}>{t("更新教学材料")}</button>
+          ) : (
+            <>
+              <span className="hint-text">{t("会用程序自带的新版教材覆盖 mcm 教材和 pandas/matplotlib 题库（旧文件自动备份），继续？")}</span>
+              <button className="btn-sm" onClick={() => { setConfirmSync(false); void runSync(); }}>{t("确认更新")}</button>
+              <button className="btn-sm" onClick={() => setConfirmSync(false)}>{t("取消")}</button>
+            </>
+          )}
+        </div>
+        {syncMsg && <p className="hint-text">{syncMsg}</p>}
+        <h3 style={{ marginTop: 20 }}>{t("个性化")}</h3>
         <label>{t("主题色（点一下，整个应用跟着变）")}</label>
         <div className="swatch-row">
           {ACCENTS.map((c) => (

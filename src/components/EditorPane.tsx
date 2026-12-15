@@ -40,12 +40,14 @@ export default function EditorPane() {
   const loadSeq = useRef(0);
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [, forceRender] = useState(0);
 
   useEffect(() => {
     const seq = ++loadSeq.current;
     fileRef.current = null;
     dirtyRef.current = false;
+    setSavedAt(null);
     if (!editorFile) return;
     invoke<string>("read_file", { path: editorFile })
       .then((c) => {
@@ -81,6 +83,7 @@ export default function EditorPane() {
       const unchanged = contentRef.current === text;
       if (unchanged) dirtyRef.current = false;
       setSaveError(null);
+      setSavedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
       forceRender((n) => n + 1);
       return unchanged;
     } catch (e) {
@@ -191,9 +194,14 @@ export default function EditorPane() {
     <div className="editor-wrap">
       <div className="editor-tab">
         <span>{name}</span>
-        {dirtyRef.current && <span className="dirty-dot"> ●</span>}
-        {saveError && <span className="save-error" title={saveError}>{t("保存失败!")}</span>}
+        <span className={"save-state" + (dirtyRef.current ? " dirty" : "")} title={t("保存状态")}>
+          {saveError ? "" : dirtyRef.current ? "● 未保存" : savedAt ? `已保存 ${savedAt}` : "已保存"}
+        </span>
+        {saveError && <span className="save-error" title={saveError}>{t("保存失败!")} {saveError}</span>}
         {vimEnabled && <span className="vim-badge">VIM</span>}
+        <button className="btn-sm save-btn" onClick={() => void doSave()} title={t("保存当前文件（Ctrl+S）")}>
+          {t("保存")}
+        </button>
         {runnable && (
           <button className="btn-sm run-btn" onClick={runFile} title={t("保存并编译运行到下方终端")}>
             ▶ 运行

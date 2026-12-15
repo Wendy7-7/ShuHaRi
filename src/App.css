@@ -211,6 +211,36 @@ button:hover {
 .dirty-dot {
   color: #e2c08d;
 }
+.save-state {
+  color: #7fbf7f;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(127, 191, 127, 0.12);
+}
+.save-state.dirty {
+  color: #e2c08d;
+  background: rgba(226, 192, 141, 0.14);
+}
+.save-btn {
+  margin-left: 6px;
+}
+.ws-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ws-switch-path {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #2a2a2a;
+}
 
 .run-btn {
   color: #89d185;

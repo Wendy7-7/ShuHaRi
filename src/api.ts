@@ -81,6 +81,8 @@ export interface AppInfo {
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
+  syncTeachingMaterials: (workspace: string) =>
+    invoke<{ updated: number; skipped: number; backup: string; same?: boolean }>("sync_teaching_materials", { workspace }),
   kvGet: (key: string) => invoke<string | null>("kv_get", { key }),
   kvSet: (key: string, value: string) => invoke<void>("kv_set", { key, value }),
   listQuestions: (lang?: string) => invoke<Question[]>("list_questions", { lang: lang ?? null }),

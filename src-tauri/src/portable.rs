@@ -57,40 +57,148 @@ pub fn tool_dirs() -> Vec<PathBuf> {
 
 /// 解析可执行文件：便携 Runtime 优先，然后系统 PATH
 /// 返回可直接传给 Command::new 的字符串（要么是绝对路径，要么是命令名）
+///
+/// 注意：不再调用 `where.exe`。它在中文 Windows 上输出 GBK 字节，按 UTF-8 解码后
+/// 路径会变成乱码（`C:\Users\迪芝` → `C:\Users\\u{FFFD}...`），启动进程就会报
+/// `os error 3`（系统找不到指定的路径）——所有中文用户名机器都会中招。
+/// 直接遍历 PATH 目录即可，既没有编码问题，也不会弹出控制台窗口。
 pub fn find_tool(name: &str) -> Option<String> {
-    let exe_name = format!("{}.exe", name);
-    for d in tool_dirs() {
-        let cand = d.join(&exe_name);
-        if cand.exists() {
-            return Some(cand.to_string_lossy().to_string());
-        }
-        let cand_no_ext = d.join(name);
-        if cand_no_ext.exists() {
-            return Some(cand_no_ext.to_string_lossy().to_string());
+    // python 需要特殊挑选：本机可能装了多个 python，有的没装 pandas
+    if name == "python" || name == "python3" {
+        if let Some(py) = find_python() {
+            return Some(py);
         }
     }
-    // 系统 PATH
-    let out = StdCommand::new("where").arg(&exe_name).output().ok()?;
-    if out.status.success() {
-        let first = String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        if !first.is_empty() {
-            return Some(first);
+    let mut dirs = tool_dirs();
+    dirs.extend(path_dirs());
+    find_in_dirs(name, &dirs, false).map(|p| p.to_string_lossy().to_string())
+}
+
+/// 系统 PATH 拆成目录列表（跳过空项）
+pub fn path_dirs() -> Vec<PathBuf> {
+    std::env::var_os("PATH")
+        .map(|p| {
+            std::env::split_paths(&p)
+                .filter(|d| !d.as_os_str().is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Microsoft Store 的 `python.exe` 占位符：存在但不是真解释器，运行会打开商店
+fn is_store_stub(path: &std::path::Path) -> bool {
+    path.to_string_lossy()
+        .to_lowercase()
+        .contains("\\microsoft\\windowsapps\\")
+}
+
+/// 在给定目录里查找可执行文件（先查 name.exe，再查无扩展名）
+pub fn find_in_dirs(name: &str, dirs: &[PathBuf], skip_store_stub: bool) -> Option<PathBuf> {
+    let exe_name = if name.to_ascii_lowercase().ends_with(".exe") {
+        name.to_string()
+    } else {
+        format!("{}.exe", name)
+    };
+    for d in dirs {
+        for cand in [d.join(&exe_name), d.join(name)] {
+            if cand.is_file() && !(skip_store_stub && is_store_stub(&cand)) {
+                return Some(cand);
+            }
         }
     }
     None
 }
 
-/// 给子进程用的 PATH：便携工具目录前置，保证 DLL 能被找到
-pub fn path_with_tools() -> String {
-    let mut parts: Vec<String> = tool_dirs()
-        .iter()
-        .map(|p| p.to_string_lossy().to_string())
+/// 所有可能的 python 解释器（便携 Runtime → PATH 顺序），跳过商店占位符
+pub fn python_candidates() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = tool_dirs()
+        .into_iter()
+        .filter(|d| d.to_string_lossy().to_lowercase().contains("python"))
         .collect();
+    dirs.extend(path_dirs());
+    let mut out: Vec<PathBuf> = Vec::new();
+    for d in dirs {
+        for cand in [d.join("python.exe"), d.join("python3.exe")] {
+            if cand.is_file() && !is_store_stub(&cand) && !out.contains(&cand) {
+                out.push(cand);
+            }
+        }
+    }
+    out
+}
+
+/// 探测某个解释器是否能正常启动、是否带 pandas。返回 Some(has_pandas) 或 None（不可用）
+fn probe_python(path: &std::path::Path) -> Option<bool> {
+    const CODE: &str = "import sys\nprint('PY', sys.version_info[0], sys.version_info[1])\ntry:\n    import pandas\n    print('PANDAS', pandas.__version__)\nexcept Exception:\n    print('NOPANDAS')\n";
+    let mut cmd = StdCommand::new(path);
+    cmd.arg("-c").arg(CODE);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    if text.contains("PANDAS") {
+        Some(true)
+    } else if text.contains("NOPANDAS") || text.contains("PY ") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// 选一个可用的 python：优先能 `import pandas` 的那个，否则退回第一个能启动的
+/// 结果缓存到进程结束（find_tool 被调用很多次，不能每次都探测）
+pub fn find_python() -> Option<String> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    let cell = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cell.lock() {
+        if let Some(v) = guard.as_ref() {
+            return Some(v.clone());
+        }
+    }
+    let mut fallback: Option<String> = None;
+    let mut chosen: Option<String> = None;
+    for cand in python_candidates() {
+        match probe_python(&cand) {
+            Some(true) => {
+                chosen = Some(cand.to_string_lossy().to_string());
+                break;
+            }
+            Some(false) => {
+                if fallback.is_none() {
+                    fallback = Some(cand.to_string_lossy().to_string());
+                }
+            }
+            None => {}
+        }
+    }
+    let result = chosen.or(fallback);
+    if let Ok(mut guard) = cell.lock() {
+        *guard = result.clone();
+    }
+    result
+}
+
+/// 给子进程用的 PATH：探测到的 python 目录 + 便携工具目录前置，保证 DLL 和 `import pandas` 都能被找到
+pub fn path_with_tools() -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(py) = find_python() {
+        if let Some(dir) = std::path::Path::new(&py).parent() {
+            parts.push(dir.to_string_lossy().to_string());
+        }
+    }
+    parts.extend(
+        tool_dirs()
+            .iter()
+            .map(|p| p.to_string_lossy().to_string())
+            .collect::<Vec<_>>(),
+    );
     if let Ok(path) = std::env::var("PATH") {
         parts.push(path);
     }
@@ -151,5 +259,36 @@ pub fn app_info() -> serde_json::Value {
         "dataDir": data_dir().to_string_lossy().to_string(),
         "defaultWorkspace": default_workspace().to_string_lossy().to_string(),
         "toolDirs": tool_dirs().iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>(),
+        "python": find_python(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_in_dirs_handles_non_ascii_paths() {
+        let root = std::env::temp_dir().join(format!("shuhari_portable_test_{}", std::process::id()));
+        let dir = root.join("中文 路径");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("demo.exe"), b"x").unwrap();
+        let found = find_in_dirs("demo", &[dir.clone()], false).expect("应找到");
+        assert_eq!(found, dir.join("demo.exe"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn find_in_dirs_skips_store_stub() {
+        let root = std::env::temp_dir().join(format!("shuhari_stub_test_{}", std::process::id()));
+        let stub = root.join("Microsoft").join("WindowsApps");
+        let good = root.join("good");
+        std::fs::create_dir_all(&stub).unwrap();
+        std::fs::create_dir_all(&good).unwrap();
+        std::fs::write(stub.join("python.exe"), b"stub").unwrap();
+        std::fs::write(good.join("python.exe"), b"py").unwrap();
+        let found = find_in_dirs("python", &[stub.clone(), good.clone()], true).unwrap();
+        assert_eq!(found, good.join("python.exe"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
