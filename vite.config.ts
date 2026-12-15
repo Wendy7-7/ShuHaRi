@@ -9,6 +9,8 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [react()],
+  // 允许用 VITE_CACHE_DIR 指定依赖预构建缓存目录（受限环境里默认目录可能无法清空）
+  cacheDir: process.env.VITE_CACHE_DIR || "node_modules/.vite",
 
   resolve: {
     alias: {
