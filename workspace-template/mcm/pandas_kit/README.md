@@ -142,6 +142,9 @@ python -m pip install pandas
 - 必需交付：`pipeline.py`、`cleaned.csv`、`summary.csv`、`data_notes.md`（至少 3 条结论条目）；缺任何一项 → **阻断性错误**
 - `summary.csv` 默认口径列：`school,avg_score,valid_n,total_n`（按 2025/2026、去重后分组，容差 0.01）；数值不符 → **阻断性错误**
 - 原始数据 `level1_contest_raw.csv` 的 SHA-256 与 `mcm/pandas_course_meta.json` 不一致 → **阻断性错误**（原始数据只读）
-- `submission/policy.json`：`{"missing":"keep","denominator":"valid"}` 为默认自动校验口径；`missing` 为 `drop`/`impute` 或缺少字段、文件不存在 → **待复核项**（不判你答错，需人工复核）
+- `submission/policy.json`：支持自动校验的分支（`denominator` 必须为 `valid`）：
+  - `{"missing":"keep","denominator":"valid"}`：保留缺失行（NUAA total_n=2、SJTU total_n=4）
+  - `{"missing":"drop","denominator":"valid"}`：分组前删除 Score 缺失行（NUAA total_n=1、SJTU total_n=3）
+  - 其余策略（`impute`、`denominator:"total"`、字段不全、文件不存在/非法 JSON）→ **待复核项**（不判你答错，需人工复核）
 - 命名、注释、说明完整性等 → **质量建议**（不阻断通过）
 - 迁移性（换新数据重跑）不会自动验证，始终列为质量建议提醒

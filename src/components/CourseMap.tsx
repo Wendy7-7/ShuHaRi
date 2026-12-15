@@ -81,6 +81,31 @@ export default function CourseMap() {
   const [accReport, setAccReport] = useState<AcceptanceReport | null>(null);
   const [accError, setAccError] = useState<string | null>(null);
   const [accBusy, setAccBusy] = useState(false);
+  const [focusDay, setFocusDay] = useState<CourseDay | null>(null);
+  const [detail, setDetail] = useState<{ tutorial?: string; data?: string } | null>(null);
+
+  const openDetail = async (d: CourseDay) => {
+    setFocusDay(d);
+    setDetail({});
+    const base = `${workspace}/mcm/pandas_kit`.replace(/\\/g, "/");
+    let tutorial: string | undefined;
+    let data: string | undefined;
+    if (d.tutorial_ref) {
+      try {
+        const raw = await invoke<string>("read_file", { path: `${base}/${d.tutorial_ref.replace(/\\/g, "/")}` });
+        tutorial = raw.split(/\r?\n/).slice(0, 26).join("\n");
+      } catch {
+        tutorial = "（读取教程失败）";
+      }
+    }
+    try {
+      const raw = await invoke<string>("read_file", { path: `${base}/data/level1_contest_raw.csv` });
+      data = raw.replace(/^\ufeff/, "").split(/\r?\n/).slice(0, 6).join("\n");
+    } catch {
+      data = "（读取数据预览失败）";
+    }
+    setDetail({ tutorial, data });
+  };
 
   const runAcceptance = async () => {
     setAccBusy(true);
@@ -244,6 +269,51 @@ export default function CourseMap() {
 
       {loading && <div className="pane-empty">{t("加载课程地图…")}</div>}
       {!loading && error && <div className="pane-empty">{t(error)}</div>}
+      {!loading && !error && focusDay && (
+        <div className="cm-detail">
+          <div className="cm-card-head">
+            <span className="cm-day">Day {focusDay.day}</span>
+            <span className="cm-title">{focusDay.title}</span>
+            <button className="btn-sm" onClick={() => setFocusDay(null)}>
+              {t("收起")}
+            </button>
+          </div>
+          {focusDay.goal && <div className="cm-goal">{t("目标")}：{focusDay.goal}</div>}
+          {focusDay.mcm_usage && <div className="cm-usage">{t("美赛用途")}：{focusDay.mcm_usage}</div>}
+          <div className="cm-detail-grid">
+            <div>
+              <b>{t("讲解（教程摘录）")}</b>
+              <pre className="cm-pre">{detail?.tutorial ?? t("读取中…")}</pre>
+            </div>
+            <div>
+              <b>{t("数据预览（前 5 行）")}</b>
+              <pre className="cm-pre">{detail?.data ?? t("读取中…")}</pre>
+            </div>
+            {(() => {
+              const qids = focusDay ? (DAY_QUESTIONS[focusDay.day] ?? []) : [];
+              const q = qids.map((id) => questions.find((x) => x.id === id)).find(Boolean);
+              const recs = qids.map((id) => progress[id]).filter(Boolean);
+              const attempts = recs.reduce((a, r) => a + r.attempts, 0);
+              const last = recs.sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt))[0];
+              const outText = !last
+                ? t("未运行过（去题库练习判题后这里显示结果）")
+                : `${t("最近一次")}：${last.lastOutcome === "pass" ? t("通过") : t("未通过")}；${t("尝试")} ${attempts} ${t("次")}；${t("最高提示")} L${last.lastHint}`;
+              return (
+                <>
+                  <div>
+                    <b>{t("对应代码（starter）")}</b>
+                    <pre className="cm-pre">{q?.starter_code || t("本单元暂无对应题库代码（以教程练习为主）")}</pre>
+                  </div>
+                  <div>
+                    <b>{t("最近输出 / 学习证据")}</b>
+                    <div className="cm-acc-empty">{outText}</div>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
       {!loading && !error && (
         <div className="cm-list">
           {rows.map(({ d, qids, status }) => (
@@ -287,6 +357,9 @@ export default function CourseMap() {
                 </details>
               )}
               <div className="cm-actions">
+                <button className="btn-sm" onClick={() => void openDetail(d)}>
+                  {t("内联学习")}
+                </button>
                 {d.tutorial_ref && (
                   <button className="btn-sm" onClick={() => void openTutorial(d)}>
                     {t("打开教程")}

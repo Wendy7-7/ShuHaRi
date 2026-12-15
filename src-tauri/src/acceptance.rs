@@ -13,13 +13,28 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 const SUMMARY_COLUMNS: [&str; 4] = ["school", "avg_score", "valid_n", "total_n"];
-const EXPECTED: [(&str, f64, i64, i64); 4] = [
+/// 默认策略 keep + denominator=valid：缺失/缺考保留在总行数里，不计入有效分数
+const EXPECTED_KEEP: [(&str, f64, i64, i64); 4] = [
     ("HIT", 79.25, 4, 4),
     ("NUAA", 77.0, 1, 2),
     ("SJTU", 83.67, 3, 4),
     ("XJTLU", 82.4, 5, 5),
 ];
+/// drop 策略：Score 缺失的整行在分组前删除（NUAA/SJTU 的 total_n 各少 1）
+const EXPECTED_DROP: [(&str, f64, i64, i64); 4] = [
+    ("HIT", 79.25, 4, 4),
+    ("NUAA", 77.0, 1, 1),
+    ("SJTU", 83.67, 3, 3),
+    ("XJTLU", 82.4, 5, 5),
+];
 const TOL: f64 = 0.011;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PolicyKind {
+    Keep,
+    Drop,
+    Unsupported,
+}
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Issue {
@@ -84,7 +99,11 @@ fn count_conclusions(md: &str) -> usize {
         .count()
 }
 
-fn check_summary_csv(path: &Path, blocking: &mut Vec<Issue>) {
+fn check_summary_csv(
+    path: &Path,
+    expected: Option<&[(&str, f64, i64, i64)]>,
+    blocking: &mut Vec<Issue>,
+) {
     let mut rdr = match csv::Reader::from_path(path) {
         Ok(r) => r,
         Err(e) => {
@@ -143,8 +162,12 @@ fn check_summary_csv(path: &Path, blocking: &mut Vec<Issue>) {
             }
         }
     }
-    let expected_names: Vec<&str> = EXPECTED.iter().map(|e| e.0).collect();
-    for (name, avg, vn, tn) in EXPECTED.iter() {
+    let Some(expected) = expected else {
+        // 策略未接入自动校验：只验结构（列名/可解析/数值格式/无重复分组），数值留给人工复核
+        return;
+    };
+    let expected_names: Vec<&str> = expected.iter().map(|e| e.0).collect();
+    for (name, avg, vn, tn) in expected.iter() {
         match got.get(*name) {
             None => blocking.push(issue("summary_missing_row", format!("summary.csv 缺少分组 {name}"))),
             Some((ga, gv, gt)) => {
@@ -170,27 +193,27 @@ fn check_summary_csv(path: &Path, blocking: &mut Vec<Issue>) {
     }
 }
 
-fn check_policy(submission: &Path, review: &mut Vec<Issue>) {
+fn read_policy(submission: &Path, review: &mut Vec<Issue>) -> PolicyKind {
     let p = submission.join("policy.json");
     if !p.is_file() {
         review.push(issue(
             "policy_missing",
             "未找到 submission/policy.json：无法确认缺失值/分母口径，需人工复核（不判错）",
         ));
-        return;
+        return PolicyKind::Unsupported;
     }
     let raw = match std::fs::read_to_string(&p) {
         Ok(s) => s,
         Err(e) => {
             review.push(issue("policy_unreadable", format!("policy.json 读取失败：{e}，需人工复核")));
-            return;
+            return PolicyKind::Unsupported;
         }
     };
     let v: serde_json::Value = match serde_json::from_str(&raw) {
         Ok(v) => v,
         Err(_) => {
             review.push(issue("policy_invalid", "policy.json 不是合法 JSON，需人工复核（不判错）"));
-            return;
+            return PolicyKind::Unsupported;
         }
     };
     let missing = v.get("missing").and_then(|x| x.as_str()).unwrap_or("");
@@ -200,15 +223,20 @@ fn check_policy(submission: &Path, review: &mut Vec<Issue>) {
             "policy_incomplete",
             "policy.json 缺少 missing / denominator 字段，口径待人工复核",
         ));
-        return;
+        return PolicyKind::Unsupported;
     }
-    if missing != "keep" || denominator != "valid" {
-        review.push(issue(
-            "policy_unsupported",
-            format!(
-                "策略 missing={missing} / denominator={denominator} 暂未接入自动校验分支，待人工复核（不判错）"
-            ),
-        ));
+    match (missing, denominator) {
+        ("keep", "valid") => PolicyKind::Keep,
+        ("drop", "valid") => PolicyKind::Drop,
+        _ => {
+            review.push(issue(
+                "policy_unsupported",
+                format!(
+                    "策略 missing={missing} / denominator={denominator} 暂未接入自动校验分支，待人工复核（不判错）"
+                ),
+            ));
+            PolicyKind::Unsupported
+        }
     }
 }
 
@@ -275,12 +303,20 @@ pub fn check_submission(meta: Option<&Path>, dataset: Option<&Path>, submission:
         }
     }
 
-    // 4) summary.csv
+    // 4) 策略配置（决定 summary 的期望口径；不支持的策略转为待复核）
+    let policy = read_policy(submission, &mut review);
+    let expected: Option<&[(&str, f64, i64, i64)]> = match policy {
+        PolicyKind::Keep => Some(&EXPECTED_KEEP),
+        PolicyKind::Drop => Some(&EXPECTED_DROP),
+        PolicyKind::Unsupported => None,
+    };
+
+    // 5) summary.csv
     let summary = submission.join("summary.csv");
     if !summary.is_file() {
         blocking.push(issue("deliverable_missing", "缺少必需交付物 submission/summary.csv"));
     } else {
-        check_summary_csv(&summary, &mut blocking);
+        check_summary_csv(&summary, expected, &mut blocking);
     }
 
     // 5) data_notes.md
@@ -304,10 +340,7 @@ pub fn check_submission(meta: Option<&Path>, dataset: Option<&Path>, submission:
         }
     }
 
-    // 6) 策略配置（可能产生待复核）
-    check_policy(submission, &mut review);
-
-    // 7) 质量建议：迁移性未自动验证
+    // 6) 质量建议：迁移性未自动验证
     suggestions.push(issue(
         "migration_not_checked",
         "本检查只验证原数据交付物；请用同结构新数据重跑 pipeline.py 确认迁移性（未自动验证）",
@@ -393,11 +426,71 @@ mod tests {
         let root = std::env::temp_dir().join(format!("shuhari_acc_policy_{}", std::process::id()));
         let sub = root.join("submission");
         write_good_submission(&sub);
-        std::fs::write(sub.join("policy.json"), "{\"missing\":\"drop\",\"denominator\":\"valid\"}").unwrap();
+        std::fs::write(sub.join("policy.json"), "{\"missing\":\"impute\",\"denominator\":\"valid\"}").unwrap();
         let rep = check_submission(None, None, &sub);
         assert!(rep.blocking.is_empty(), "blocking: {:?}", rep.blocking);
         assert!(rep.review.iter().any(|i| i.code == "policy_unsupported"));
         assert!(!rep.passed);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn good_submission_passes_with_matching_assets() {
+        let root = std::env::temp_dir().join(format!("shuhari_acc_full_{}", std::process::id()));
+        let sub = root.join("submission");
+        write_good_submission(&sub);
+        let ds = root.join("level1.csv");
+        let meta = root.join("pandas_course_meta.json");
+        std::fs::write(&ds, "Team ID,School\nT01,XJTLU\n").unwrap();
+        let good = sha256_lf(&ds).unwrap();
+        std::fs::write(
+            &meta,
+            format!("{{\"datasets\":[{{\"id\":\"level1\",\"sha256\":\"{good}\"}}]}}"),
+        )
+        .unwrap();
+        let rep = check_submission(Some(&meta), Some(&ds), &sub);
+        assert!(rep.blocking.is_empty(), "blocking: {:?}", rep.blocking);
+        assert!(rep.review.is_empty(), "review: {:?}", rep.review);
+        assert!(rep.passed);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn drop_policy_has_its_own_validation_branch() {
+        let root = std::env::temp_dir().join(format!("shuhari_acc_drop_{}", std::process::id()));
+        let sub = root.join("submission");
+        write_good_submission(&sub);
+        std::fs::write(sub.join("policy.json"), "{\"missing\":\"drop\",\"denominator\":\"valid\"}").unwrap();
+        // drop 口径：NUAA total_n=1、SJTU total_n=3
+        std::fs::write(
+            sub.join("summary.csv"),
+            "school,avg_score,valid_n,total_n\nHIT,79.25,4,4\nNUAA,77.0,1,1\nSJTU,83.67,3,3\nXJTLU,82.4,5,5\n",
+        )
+        .unwrap();
+        let rep = check_submission(None, None, &sub);
+        assert!(rep.blocking.is_empty(), "drop expected blocking empty: {:?}", rep.blocking);
+        assert!(!rep.review.iter().any(|i| i.code == "policy_unsupported"));
+
+        // 用 keep 口径（NUAA 2、SJTU 4）配 drop 策略 → 阻断
+        std::fs::write(
+            sub.join("summary.csv"),
+            "school,avg_score,valid_n,total_n\nHIT,79.25,4,4\nNUAA,77.0,1,2\nSJTU,83.67,3,4\nXJTLU,82.4,5,5\n",
+        )
+        .unwrap();
+        let rep2 = check_submission(None, None, &sub);
+        assert!(rep2.blocking.iter().any(|i| i.code == "summary_wrong_value"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn total_denominator_is_review_not_blocking() {
+        let root = std::env::temp_dir().join(format!("shuhari_acc_den_{}", std::process::id()));
+        let sub = root.join("submission");
+        write_good_submission(&sub);
+        std::fs::write(sub.join("policy.json"), "{\"missing\":\"keep\",\"denominator\":\"total\"}").unwrap();
+        let rep = check_submission(None, None, &sub);
+        assert!(rep.blocking.is_empty(), "blocking: {:?}", rep.blocking);
+        assert!(rep.review.iter().any(|i| i.code == "policy_unsupported"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

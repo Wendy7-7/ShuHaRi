@@ -1,5 +1,11 @@
 # 更新日志
 
+## v1.5.10（2026-12-15）开放策略 drop 分支自动校验 + 单元内联学习页
+- `acceptance_check`：`policy.json` 的 `missing:"drop", denominator:"valid"` 接入独立校验分支（NUAA total_n=1、SJTU total_n=3）；`keep` 仍为基线；`impute` / `denominator:"total"` 等仍标待复核；未支持/缺失策略只做 summary 结构校验、不做数值误判
+- 新增 3 个 Rust 单测（drop 分支、total 分母待复核、完整匹配资产通过），共 8 个验收相关测试
+- 学习地图新增「内联学习」面板：目标/美赛用途、教程摘录（前 26 行）、数据预览（前 5 行）、对应题 starter 代码、最近判题输出与最高提示级别，就近呈现
+- README 更新策略分支说明
+
 ## v1.5.9（2026-12-15）综合验收交付物自检（阻断性错误 / 待复核 / 质量建议）
 - 新增 Rust 模块 `acceptance.rs` 与命令 `acceptance_check`：检查 `submission/` 的 `pipeline.py` / `cleaned.csv` / `summary.csv` / `data_notes.md`（≥3 条结论）、默认口径 summary 数值（容差 0.01）、原始数据 SHA-256 未被修改
 - `policy.json`：默认口径自动校验；`drop`/`impute`/缺失字段/缺文件 → 待复核（不判错）；质量建议不阻断；迁移性重跑提醒列为质量建议
