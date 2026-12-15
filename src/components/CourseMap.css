@@ -1,0 +1,93 @@
+.course-map {
+  height: 100%;
+  overflow: auto;
+  padding: 18px 24px 40px;
+}
+.cm-header h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+.cm-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 16px;
+}
+.cm-chip {
+  font-size: 12px;
+  padding: 2px 10px;
+  border-radius: 10px;
+  border: 1px solid #444;
+}
+.cm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 920px;
+}
+.cm-card {
+  border: 1px solid #3a3a3a;
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.cm-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cm-day {
+  font-size: 12px;
+  opacity: 0.7;
+  min-width: 46px;
+}
+.cm-title {
+  font-weight: 600;
+  flex: 1;
+}
+.cm-status {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 9px;
+  border: 1px solid currentColor;
+}
+.cm-todo { color: #888; }
+.cm-followed { color: #e2c08d; }
+.cm-solo { color: #7fbf7f; }
+.cm-migrated { color: var(--accent, #4fc1ff); }
+.cm-review { color: #ff9d6b; }
+.cm-card-followed { border-left: 3px solid #e2c08d; }
+.cm-card-solo { border-left: 3px solid #7fbf7f; }
+.cm-card-migrated { border-left: 3px solid var(--accent, #4fc1ff); }
+.cm-card-review { border-left: 3px solid #ff9d6b; }
+.cm-goal, .cm-usage {
+  font-size: 12px;
+  opacity: 0.8;
+  margin-top: 4px;
+}
+.cm-qids {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cm-qtag {
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 8px;
+  border-radius: 6px;
+}
+.cm-tasks {
+  margin-top: 6px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.cm-tasks ul {
+  margin: 4px 0 0 18px;
+  padding: 0;
+}
+.cm-actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+}

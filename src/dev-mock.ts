@@ -41,6 +41,18 @@ function fs(): Record<string, string> {
         "Team ID, School ,Year,Score,Members\nT01,XJTLU,2024,88,3\n",
       "practice/hello.py": "print('hello')\n",
     };
+    // 课程地图和教程在浏览器预览里也能打开
+    const courseMods = import.meta.glob("../workspace-template/mcm/pandas_course.json", {
+      eager: true, query: "?raw", import: "default",
+    }) as Record<string, string>;
+    for (const raw of Object.values(courseMods)) files["mcm/pandas_course.json"] = raw as string;
+    const tutMods = import.meta.glob("../workspace-template/mcm/pandas_kit/手把手/*.md", {
+      eager: true, query: "?raw", import: "default",
+    }) as Record<string, string>;
+    for (const [k, raw] of Object.entries(tutMods)) {
+      const name = k.split("/").pop() ?? "";
+      files[`mcm/pandas_kit/手把手/${name}`] = raw as string;
+    }
   }
   return files;
 }

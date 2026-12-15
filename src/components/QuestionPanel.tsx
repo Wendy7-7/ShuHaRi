@@ -2,6 +2,14 @@ import { useT } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, nowIso, type Question } from "../api";
+import { recordJudge } from "../progress";
+
+/** 判题结果严重性分级：阻断性错误 / 待复核（服务错误不算学生答错） */
+function severityOf(status: string): { cls: string; label: string } | null {
+  if (status === "判题服务错误") return { cls: "sev-review", label: "待复核" };
+  if (["答案错误", "产物不符", "运行错误", "超时"].includes(status)) return { cls: "sev-block", label: "阻断性错误" };
+  return null;
+}
 import { useApp } from "../store";
 import { checkAndAward } from "./badges";
 import { TodayTip, ExamSummaryBanner } from "./QuestionBits";
@@ -188,6 +196,15 @@ export default function QuestionPanel({ mode }: { mode: "practice" | "exam" }) {
       passed = results.length > 0 && results.every((r) => r.pass);
 
       const allPass = results.length > 0 && results.every((r) => r.pass);
+      if (mode !== "exam") {
+        // 记录真实判题证据：尝试、通过、变体迁移、最高提示级别（供学习地图状态计算）
+        void recordJudge(q.id, {
+          variant: useVariant,
+          passed: allPass,
+          hintLevel: useApp.getState().hintsRevealed,
+          contentVersion: "1.1",
+        }).catch(() => {});
+      }
       if (mode === "exam" && examSession) {
         addExamResult(q.id, results);
       } else if (allPass) {
@@ -429,6 +446,9 @@ export default function QuestionPanel({ mode }: { mode: "practice" | "exam" }) {
           {judgeResults.map((r) => (
             <div key={r.index} className={"judge-row " + (r.pass ? "pass" : "fail")}>
               <span>用例 {r.index + 1}: {r.status}（{r.time_ms}ms）</span>
+              {!r.pass && severityOf(r.status) && (
+                <span className={"sev-tag " + severityOf(r.status)!.cls}>{severityOf(r.status)!.label}</span>
+              )}
               {!r.pass && (
                 <div className="judge-diff">
                   <div><b>{t("期望")}</b><pre>{r.expected}</pre></div>
@@ -438,7 +458,11 @@ export default function QuestionPanel({ mode }: { mode: "practice" | "exam" }) {
             </div>
           ))}
           <div className={"judge-summary " + (judgeResults.every((r) => r.pass) ? "pass" : "fail")}>
-            {judgeResults.filter((r) => r.pass).length}/{judgeResults.length} 用例通过
+            {judgeResults.some((r) => r.status === "判题服务错误") ? (
+              <span className="sev-note">待复核：判题服务错误，不判为答错，可重试或人工复核。</span>
+            ) : (
+              <>{judgeResults.filter((r) => r.pass).length}/{judgeResults.length} 用例通过</>
+            )}
             {lastWasVariant && (
               <span className="variant-badge" title={t("本次判题使用变体数据")}>{t("变体")}</span>
             )}

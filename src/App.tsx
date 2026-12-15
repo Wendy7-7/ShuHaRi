@@ -17,6 +17,7 @@ import ExamSetup from "./components/ExamSetup";
 import MistakesView from "./components/MistakesView";
 import StatsView from "./components/StatsView";
 import HelpView from "./components/HelpView";
+import CourseMap from "./components/CourseMap";
 import { touchStreak, checkAndAward } from "./components/badges";
 import { useApp, type ExamSession } from "./store";
 import { api } from "./api";
@@ -142,6 +143,7 @@ export default function App() {
           </Allotment>
         )}
 
+        {view === "map" && <CourseMap />}
         {view === "mistakes" && <MistakesView />}
         {view === "stats" && <StatsView />}
         {view === "help" && <HelpView />}

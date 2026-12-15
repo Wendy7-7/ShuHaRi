@@ -4,8 +4,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { useApp } from "../store";
 
-const NAV: { key: "study" | "practice" | "mistakes" | "stats" | "help"; label: string }[] = [
+const NAV: { key: "study" | "map" | "practice" | "mistakes" | "stats" | "help"; label: string }[] = [
   { key: "study", label: "学习" },
+  { key: "map", label: "学习地图" },
   { key: "practice", label: "题库练习" },
   { key: "mistakes", label: "错题本" },
   { key: "stats", label: "统计" },
@@ -26,7 +27,7 @@ export default function TopBar() {
   const examSession = useApp((s) => s.examSession);
   const endExam = useApp((s) => s.endExam);
   // Tauri 的 WebView2 不支持 window.confirm，用应用内弹窗代替
-  const [leaveTarget, setLeaveTarget] = useState<null | "study" | "practice" | "mistakes" | "stats" | "help">(null);
+  const [leaveTarget, setLeaveTarget] = useState<null | "study" | "map" | "practice" | "mistakes" | "stats" | "help">(null);
 
   const pickWorkspace = async () => {
     const dir = await open({ directory: true });
@@ -37,7 +38,7 @@ export default function TopBar() {
     }
   };
 
-  const leaveFor = (key: "study" | "practice" | "mistakes" | "stats" | "help") => {
+  const leaveFor = (key: "study" | "map" | "practice" | "mistakes" | "stats" | "help") => {
     if (examSession) {
       setLeaveTarget(key);
       return;

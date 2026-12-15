@@ -892,3 +892,15 @@ button:hover {
 .q-item.locked { opacity: 0.45; cursor: not-allowed; }
 
 .free-mode-on { background: #5a4a1f !important; border-color: #8a7433 !important; }
+
+/* 判题结果严重性分级 */
+.sev-tag {
+  margin-left: 8px;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid currentColor;
+}
+.sev-block { color: #ff7b7b; }
+.sev-review { color: #f0c674; }
+.sev-note { color: #f0c674; }

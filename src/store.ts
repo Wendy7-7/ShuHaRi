@@ -5,7 +5,7 @@ import type { Question, CaseResult, Exam } from "./api";
 // 由后端 app_info 决定：便携版 = exe 同目录 workspace；普通版 = 用户目录 learn-workspace
 export const DEFAULT_WORKSPACE = "";
 
-export type View = "study" | "practice" | "exam" | "mistakes" | "stats" | "help";
+export type View = "study" | "map" | "practice" | "exam" | "mistakes" | "stats" | "help";
 
 /** 考试会话状态 */
 export interface ExamSession {
