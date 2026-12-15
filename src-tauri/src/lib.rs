@@ -8,6 +8,7 @@ mod portable;
 mod pty;
 mod data_check;
 mod teachingsync;
+mod acceptance;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -65,6 +66,7 @@ pub fn run() {
             judge::check_toolchain,
             portable::app_info,
             teachingsync::sync_teaching_materials,
+            acceptance::acceptance_check,
             ai::ai_chat,
             ai::ai_chat_stream,
             langpack::list_langpacks,

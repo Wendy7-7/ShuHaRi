@@ -190,6 +190,23 @@ function mockInvoke(cmd: string, args: any = {}): any {
     }
     case "sync_teaching_materials":
       return { updated: 0, skipped: 13, backup: "", same: true };
+    case "acceptance_check":
+      return {
+        passed: false,
+        blocking: [],
+        review: [
+          {
+            code: "policy_missing",
+            message: "（网页测试模拟）未找到 submission/policy.json：口径待人工复核（不判错）",
+          },
+        ],
+        suggestions: [
+          {
+            code: "migration_not_checked",
+            message: "（网页测试模拟）请用新数据重跑 pipeline.py 确认迁移性（未自动验证）",
+          },
+        ],
+      };
     case "pty_start":
     case "pty_write":
     case "pty_resize":

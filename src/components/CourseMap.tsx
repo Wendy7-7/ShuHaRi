@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useT } from "../i18n";
-import { api, type Question } from "../api";
+import { api, type AcceptanceReport, type Question } from "../api";
 import { useApp } from "../store";
 import { DAY_QUESTIONS, STATUS_LABEL, STATUS_ORDER, type UnitStatus } from "../courseMeta";
 import {
@@ -78,6 +78,21 @@ export default function CourseMap() {
   const [snoozes, setSnoozes] = useState<SnoozeMap>({});
   const [solvedIds, setSolvedIds] = useState<string[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [accReport, setAccReport] = useState<AcceptanceReport | null>(null);
+  const [accError, setAccError] = useState<string | null>(null);
+  const [accBusy, setAccBusy] = useState(false);
+
+  const runAcceptance = async () => {
+    setAccBusy(true);
+    setAccError(null);
+    try {
+      setAccReport(await api.acceptanceCheck(workspace));
+    } catch (e) {
+      setAccError(String(e));
+    } finally {
+      setAccBusy(false);
+    }
+  };
 
   const reload = async () => {
     const [p, v, sn, solvedRaw, qs] = await Promise.all([
@@ -174,7 +189,57 @@ export default function CourseMap() {
               {STATUS_LABEL[s]} {counts[s]}
             </span>
           ))}
+          <button className="btn-sm cm-acc-btn" disabled={accBusy} onClick={() => void runAcceptance()}>
+            {accBusy ? t("自检中…") : t("综合验收交付物自检")}
+          </button>
         </div>
+        {(accReport || accError) && (
+          <div className="cm-accept">
+            {accError && <div className="cm-acc-sec cm-acc-block">{t("自检失败")}：{accError}</div>}
+            {accReport && (
+              <>
+                <div className="cm-card-head">
+                  <span className="cm-title">{t("综合验收交付物自检（submission/）")}</span>
+                  <span className={"cm-status " + (accReport.passed ? "cm-migrated" : "cm-review")}>
+                    {accReport.passed ? t("必需项通过") : t("未通过 / 有未解决项")}
+                  </span>
+                </div>
+                <div className="cm-acc-sec cm-acc-block">
+                  <b>{t("阻断性错误")}（{accReport.blocking.length}）</b>
+                  {accReport.blocking.length === 0 ? (
+                    <div className="cm-acc-empty">{t("无")}</div>
+                  ) : (
+                    <ul>
+                      {accReport.blocking.map((i, idx) => (
+                        <li key={idx}>{i.message}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div className="cm-acc-sec cm-acc-review">
+                  <b>{t("待复核项")}（{accReport.review.length}）</b>
+                  {accReport.review.length === 0 ? (
+                    <div className="cm-acc-empty">{t("无")}</div>
+                  ) : (
+                    <ul>
+                      {accReport.review.map((i, idx) => (
+                        <li key={idx}>{i.message}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div className="cm-acc-sec">
+                  <b>{t("质量建议")}（{accReport.suggestions.length}）</b>
+                  <ul>
+                    {accReport.suggestions.map((i, idx) => (
+                      <li key={idx}>{i.message}</li>
+                    ))}
+                  </ul>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {loading && <div className="pane-empty">{t("加载课程地图…")}</div>}

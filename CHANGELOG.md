@@ -1,5 +1,11 @@
 # 更新日志
 
+## v1.5.9（2026-12-15）综合验收交付物自检（阻断性错误 / 待复核 / 质量建议）
+- 新增 Rust 模块 `acceptance.rs` 与命令 `acceptance_check`：检查 `submission/` 的 `pipeline.py` / `cleaned.csv` / `summary.csv` / `data_notes.md`（≥3 条结论）、默认口径 summary 数值（容差 0.01）、原始数据 SHA-256 未被修改
+- `policy.json`：默认口径自动校验；`drop`/`impute`/缺失字段/缺文件 → 待复核（不判错）；质量建议不阻断；迁移性重跑提醒列为质量建议
+- 学习地图页新增「综合验收交付物自检」按钮与分级结果面板；pandas_kit README 增加交付约定
+- 5 个 Rust 单元测试覆盖：正常交付、缺件+错数、不支持策略→待复核、缺 policy→待复核、原始数据哈希篡改/一致
+
 ## v1.5.8（2026-12-15）课程一致性校验修复（Windows CRLF 哈希归一）
 - `test-course-consistency.py`：数据资产 SHA-256 在行尾统一为 LF 后计算，修复 Windows CI 检出 CRLF 导致 level1 哈希不匹配、content-check 失败
 - 同步更新 `pandas_course_meta.json` 的 level1（及说明）哈希口径

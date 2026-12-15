@@ -70,6 +70,18 @@ export interface MistakeRow {
   question: Question | null;
 }
 
+export interface AcceptanceIssue {
+  code: string;
+  message: string;
+}
+
+export interface AcceptanceReport {
+  passed: boolean;
+  blocking: AcceptanceIssue[];
+  review: AcceptanceIssue[];
+  suggestions: AcceptanceIssue[];
+}
+
 export interface AppInfo {
   version: string;
   portable: boolean;
@@ -82,6 +94,8 @@ export interface AppInfo {
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
+  acceptanceCheck: (workspace: string) =>
+    invoke<AcceptanceReport>("acceptance_check", { workspace }),
   syncTeachingMaterials: (workspace: string) =>
     invoke<{ updated: number; skipped: number; backup: string; same?: boolean }>("sync_teaching_materials", { workspace }),
   kvGet: (key: string) => invoke<string | null>("kv_get", { key }),

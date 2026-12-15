@@ -99,3 +99,31 @@
   font-size: 12px;
   margin: 2px 0 0 10px;
 }
+.cm-acc-btn {
+  margin-left: auto;
+}
+.cm-accept {
+  border: 1px solid #3a3a3a;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  max-width: 920px;
+}
+.cm-acc-sec {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.cm-acc-sec ul {
+  margin: 4px 0 0 18px;
+  padding: 0;
+}
+.cm-acc-block b {
+  color: #ff7b7b;
+}
+.cm-acc-review b {
+  color: #f0c674;
+}
+.cm-acc-empty {
+  opacity: 0.6;
+  font-size: 12px;
+}

@@ -134,3 +134,14 @@ python -m pip install pandas
 本套件是完整版。早期的 `week1_3_tasks.py` 和 `answers.py` 已归档到 `mcm2027/_archive/`，仅作留档，请以本目录为准。
 `docx/` 目录是所有教程的 Word 版（历史快照，未同步本次文字修订，请以 Markdown 与 .py 为准）；`mcm/pandas_kit/data/` 随套件提供原始练习数据，运行脚本会在其中生成输出（路径均相对工作区根目录）。`week2_answers.py` 生成 `level1_clean.csv`；`pipeline.py` 生成 `merged_clean.csv` 和 `summary_by_school.csv`；`exam_answers.py` 生成 `exam_summary.csv`。这些脚本会覆盖同名输出文件；仅在确认是脚本生成物时再删除，勿删除原始 CSV；需要重建时运行对应脚本，不能用 `pipeline.py` 代替全部流程。
 数据文件分工：`level1_*` 用于第 1–2 周，`level2_*` 用于第 2–3 周，`practice_*` 用于课后练习，**`exam_*` 为可选综合练习数据，可查速查表并修改任务**。
+
+## 八、综合验收交付物自检（`submission/`）
+
+在「学习地图」页点 **综合验收交付物自检**，会对工作区下 `submission/` 做确定性分级检查（不给总分、不替代人工复核）：
+
+- 必需交付：`pipeline.py`、`cleaned.csv`、`summary.csv`、`data_notes.md`（至少 3 条结论条目）；缺任何一项 → **阻断性错误**
+- `summary.csv` 默认口径列：`school,avg_score,valid_n,total_n`（按 2025/2026、去重后分组，容差 0.01）；数值不符 → **阻断性错误**
+- 原始数据 `level1_contest_raw.csv` 的 SHA-256 与 `mcm/pandas_course_meta.json` 不一致 → **阻断性错误**（原始数据只读）
+- `submission/policy.json`：`{"missing":"keep","denominator":"valid"}` 为默认自动校验口径；`missing` 为 `drop`/`impute` 或缺少字段、文件不存在 → **待复核项**（不判你答错，需人工复核）
+- 命名、注释、说明完整性等 → **质量建议**（不阻断通过）
+- 迁移性（换新数据重跑）不会自动验证，始终列为质量建议提醒
