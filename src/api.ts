@@ -77,6 +77,7 @@ export interface AppInfo {
   dataDir: string;
   defaultWorkspace: string;
   toolDirs: string[];
+  python?: string | null;
 }
 
 export const api = {

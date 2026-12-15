@@ -85,6 +85,10 @@ export default function SettingsDialog() {
 
   useEffect(() => {
     if (!open) return;
+    setConfirmSync(false);
+    setSyncMsg(null);
+    setSaved(false);
+    setTestResult(null);
     api.kvGet("ui_lang").then((v) => { if (v === "en") { setUiLang("en"); useApp.setState({ uiLang: "en" }); } }).catch(() => {});
     Promise.all([
       api.kvGet("ai_base"),
@@ -288,13 +292,18 @@ export default function SettingsDialog() {
 }
 
 function VersionLine() {
-  const [info, setInfo] = useState<{ version: string; portable: boolean } | null>(null);
+  const [info, setInfo] = useState<{ version: string; portable: boolean; python?: string | null } | null>(null);
   useEffect(() => {
     api.appInfo().then(setInfo).catch(() => {});
   }, []);
   return (
-    <p className="hint-text" style={{ marginTop: 14, opacity: 0.55, textAlign: "center", fontSize: 11 }}>
-      ShuHaRi v{info?.version ?? "…"}{info?.portable ? " · 便携版" : ""} · 数据全部本地存储
-    </p>
+    <>
+      <p className="hint-text" style={{ marginTop: 14, opacity: 0.55, textAlign: "center", fontSize: 11 }}>
+        ShuHaRi v{info?.version ?? "…"}{info?.portable ? " · 便携版" : ""} · 数据全部本地存储
+      </p>
+      <p className="hint-text" style={{ marginTop: 4, opacity: 0.6, textAlign: "center", fontSize: 11 }} title={info?.python ?? ""}>
+        判题 Python：{info?.python ? info.python : "未检测到（请安装带 pandas 的 Python）"}
+      </p>
+    </>
   );
 }

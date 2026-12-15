@@ -63,15 +63,17 @@ pub fn tool_dirs() -> Vec<PathBuf> {
 /// `os error 3`（系统找不到指定的路径）——所有中文用户名机器都会中招。
 /// 直接遍历 PATH 目录即可，既没有编码问题，也不会弹出控制台窗口。
 pub fn find_tool(name: &str) -> Option<String> {
+    let is_python = name == "python" || name == "python3";
     // python 需要特殊挑选：本机可能装了多个 python，有的没装 pandas
-    if name == "python" || name == "python3" {
+    if is_python {
         if let Some(py) = find_python() {
             return Some(py);
         }
     }
     let mut dirs = tool_dirs();
     dirs.extend(path_dirs());
-    find_in_dirs(name, &dirs, false).map(|p| p.to_string_lossy().to_string())
+    // 连可用 python 都找不到时也不能退回 Microsoft Store 占位符（运行会弹商店）
+    find_in_dirs(name, &dirs, is_python).map(|p| p.to_string_lossy().to_string())
 }
 
 /// 系统 PATH 拆成目录列表（跳过空项）
