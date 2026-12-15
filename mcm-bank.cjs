@@ -75,7 +75,15 @@ const questions = [
     "import pandas as pd\n\ndf = pd.read_csv(\"" + L1 + "\")\ndf.columns = df.columns.str.strip()\n\n# 1. Score 转数值（errors='coerce'）\n\n# 2. 打印转换后非空值的数量\n",
     ["pandas 3.1.1 的 errors 参数支持 raise / coerce；转换前保留 Score_raw，才能区分原始空值、缺考和解析失败", "notna().sum() 统计非空个数"],
     "## 题解\n\n```python\ndf = pd.read_csv(\"" + L1 + "\")\ndf.columns = df.columns.str.strip()\ndf['Score_raw'] = df['Score'].copy()\ndf['Score'] = pd.to_numeric(df['Score_raw'], errors='coerce')\ndf['Score_status'] = 'observed'\ndf.loc[df['Score_raw'].isna(), 'Score_status'] = 'unknown'\ndf.loc[df['Score_raw'].eq('缺考'), 'Score_status'] = 'absent'\ndf.loc[df['Score'].isna() & df['Score_raw'].notna() & ~df['Score_raw'].eq('缺考'), 'Score_status'] = 'parse_error'\nprint(df['Score'].notna().sum())\n```\n\n转换后数值列有 4 个 NaN，但 Score_raw 与 Score_status 仍保留空值/缺考/解析失败的区别。均值仅使用有效观测，不能据 NaN 就盲填。",
-    "18"),
+    "18", {
+      variant_cases: [{
+        stdin: "", expected_stdout: "4", timeout_ms: 20000, match_mode: "contains",
+        input_assets: [{
+          path: L1,
+          content: "Team ID, School ,Year,Score,Members\nV1, XJTLU ,2025,80,3\nV2,XJTLU,2025,缺考,3\nV3,XJTLU,2025,,3\nV4,HIT,2025,90,3\nV5,HIT,2025,abc,2\nV6,NUAA,2026,70,3\nV7,NUAA,2026,60,3\n",
+        }],
+      }],
+    }),
 
   q("py-mcm-07", "Day 7：XJTLU 的平均分是多少", 2,
     "## Day 7：XJTLU 的平均分是多少\n\n**任务**：在 Day 5、6 的基础上（列名清理 + School 统一 + Score 数值化），计算 **XJTLU 的平均分**，保留 2 位小数打印。\n\n**验收**：输出包含 `83.5`。\n\n> 注意：平均分要跳过 NaN（pandas 的 mean 默认跳过），重复行要不要先去？这题先不去重。",
@@ -97,14 +105,30 @@ const questions = [
     "import pandas as pd\n\nscores = pd.read_csv(\"" + L2S + "\")\nteams = pd.read_csv(\"" + L2T + "\")\n\n# 1. 两表 team_id 清洗（去空格 + 大写）\n\n# 2. 直接 merge，打印 merged.shape\n",
     ["两列都 .str.strip().str.upper()", "pd.merge(scores, teams, on='team_id')", "打印 merged.shape 看行数——为什么会多？"],
     "## 题解\n\n```python\nscores = pd.read_csv(\"" + L2S + "\")\nteams = pd.read_csv(\"" + L2T + "\")\nfor d in (scores, teams):\n    d['team_id'] = d['team_id'].str.strip().str.upper()\nmerged = pd.merge(scores, teams, on='team_id')\nprint(merged.shape)\n```\n\n结果 (17, 7)：teams 里 T16 出现了两次，merge 时一条成绩配上了两条队伍信息，行数就膨胀了。",
-    "(17, 7)"),
+    "(17, 7)", {
+      variant_cases: [{
+        stdin: "", expected_stdout: "(7, 7)", timeout_ms: 20000, match_mode: "contains",
+        input_assets: [
+          { path: L2S, content: "team_id,year,problem,score\nA1,2025,C,70\na1 ,2025,C,80\nA2,2025,A,90\nA3,2026,B,60\nA4,2026,C,50\n" },
+          { path: L2T, content: "team_id,school,major,region\nA1,XJTLU,Robotics,Suzhou\nA1,XJTLU,Robotics,Suzhou\nA2,NUAA,Math,Nanjing\nA3,HIT,CS,Harbin\nA4,SJTU,Physics,Shanghai\n" },
+        ],
+      }],
+    }),
 
   q("py-mcm-09", "Day 9：先去重再合并", 2,
     "## Day 9：先去重再合并\n\n**任务**：在 Day 8 基础上，确认 T16 两行全列完全相同后，给 teams 全列去重，再用 `validate='many_to_one'` 合并并打印 shape。若重复键的其他字段冲突，必须报告并拒绝静默保留第一条。\n\n**验收**：本模拟数据输出包含 `(16, 7)`，冲突数据不得静默 keep='first'。\n\n> 右表是被查字典，键必须唯一；先检查重复记录的含义，再去重。",
     "import pandas as pd\n\nscores = pd.read_csv(\"" + L2S + "\")\nteams = pd.read_csv(\"" + L2T + "\")\nfor d in (scores, teams):\n    d['team_id'] = d['team_id'].str.strip().str.upper()\n\n# 1. teams 只删全列重复行；键仍重复则报错\n\n# 2. 合并并打印 shape\n",
     ["teams.drop_duplicates() 只删除全列完全相同的行", "去重后 team_id 若仍重复则报告冲突；merge 加 validate='many_to_one'"],
     "## 题解\n\n```python\nscores = pd.read_csv(\"" + L2S + "\")\nteams = pd.read_csv(\"" + L2T + "\")\nfor d in (scores, teams):\n    d['team_id'] = d['team_id'].str.strip().str.upper()\nteams = teams.drop_duplicates()  # 只删除全列相同的记录\nif teams['team_id'].duplicated().any():\n    raise ValueError('team_id 存在冲突记录，拒绝静默保留第一条')\nmerged = pd.merge(scores, teams, on='team_id', validate='many_to_one')\nprint(merged.shape)\n```\n\n去重后合并结果 (16, 7)，每行成绩恰好对应一条队伍信息。",
-    "(16, 7)"),
+    "(16, 7)", {
+      variant_cases: [{
+        stdin: "", expected_stdout: "(5, 7)", timeout_ms: 20000, match_mode: "contains",
+        input_assets: [
+          { path: L2S, content: "team_id,year,problem,score\nA1,2025,C,70\na1 ,2025,C,80\nA2,2025,A,90\nA3,2026,B,60\nA4,2026,C,50\n" },
+          { path: L2T, content: "team_id,school,major,region\nA1,XJTLU,Robotics,Suzhou\nA1,XJTLU,Robotics,Suzhou\nA2,NUAA,Math,Nanjing\nA3,HIT,CS,Harbin\nA4,SJTU,Physics,Shanghai\n" },
+        ],
+      }],
+    }),
 
   q("py-mcm-10", "Day 10：哪所学校平均分最高", 3,
     "## Day 10：哪所学校平均分最高\n\n**任务**：在 Day 5、6 基础上（School 统一 + Score 数值化），按学校分组求平均分，找出**平均分最高的学校**，以 `学校名 平均分（2位小数）` 的格式打印。\n\n**验收**：输出包含 `SJTU 83.67`。\n\n> 本题保留重复记录，只统计有效观测分数；XJTLU 为 83.5，SJTU 为 83.666667。填零会改变统计口径，不能仅凭最高学校判断犯了哪种错误。",

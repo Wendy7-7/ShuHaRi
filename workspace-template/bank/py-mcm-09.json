@@ -23,5 +23,23 @@
       "timeout_ms": 20000,
       "match_mode": "contains"
     }
+  ],
+  "variant_cases": [
+    {
+      "stdin": "",
+      "expected_stdout": "(5, 7)",
+      "timeout_ms": 20000,
+      "match_mode": "contains",
+      "input_assets": [
+        {
+          "path": "mcm/pandas_kit/data/level2_scores_raw.csv",
+          "content": "team_id,year,problem,score\nA1,2025,C,70\na1 ,2025,C,80\nA2,2025,A,90\nA3,2026,B,60\nA4,2026,C,50\n"
+        },
+        {
+          "path": "mcm/pandas_kit/data/level2_teams_raw.csv",
+          "content": "team_id,school,major,region\nA1,XJTLU,Robotics,Suzhou\nA1,XJTLU,Robotics,Suzhou\nA2,NUAA,Math,Nanjing\nA3,HIT,CS,Harbin\nA4,SJTU,Physics,Shanghai\n"
+        }
+      ]
+    }
   ]
 }

@@ -23,5 +23,19 @@
       "timeout_ms": 20000,
       "match_mode": "contains"
     }
+  ],
+  "variant_cases": [
+    {
+      "stdin": "",
+      "expected_stdout": "4",
+      "timeout_ms": 20000,
+      "match_mode": "contains",
+      "input_assets": [
+        {
+          "path": "mcm/pandas_kit/data/level1_contest_raw.csv",
+          "content": "Team ID, School ,Year,Score,Members\nV1, XJTLU ,2025,80,3\nV2,XJTLU,2025,缺考,3\nV3,XJTLU,2025,,3\nV4,HIT,2025,90,3\nV5,HIT,2025,abc,2\nV6,NUAA,2026,70,3\nV7,NUAA,2026,60,3\n"
+        }
+      ]
+    }
   ]
 }
