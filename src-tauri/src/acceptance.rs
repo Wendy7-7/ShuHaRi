@@ -27,12 +27,29 @@ const EXPECTED_DROP: [(&str, f64, i64, i64); 4] = [
     ("SJTU", 83.67, 3, 3),
     ("XJTLU", 82.4, 5, 5),
 ];
+/// impute + group_median + denominator=total：按校有效分数中位数填补缺失，
+/// avg 以组内全部行（含填补）为分母；valid_n 仍只计原始有效分数（填补不算真实观测）
+const EXPECTED_IMPUTE_MEDIAN: [(&str, f64, i64, i64); 4] = [
+    ("HIT", 79.25, 4, 4),
+    ("NUAA", 77.0, 1, 2),
+    ("SJTU", 84.75, 3, 4),
+    ("XJTLU", 82.4, 5, 5),
+];
+/// impute + group_mean + denominator=total：均值填补（SJTU 83.67）
+const EXPECTED_IMPUTE_MEAN: [(&str, f64, i64, i64); 4] = [
+    ("HIT", 79.25, 4, 4),
+    ("NUAA", 77.0, 1, 2),
+    ("SJTU", 83.67, 3, 4),
+    ("XJTLU", 82.4, 5, 5),
+];
 const TOL: f64 = 0.011;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum PolicyKind {
     Keep,
     Drop,
+    ImputeMedian,
+    ImputeMean,
     Unsupported,
 }
 
@@ -218,6 +235,7 @@ fn read_policy(submission: &Path, review: &mut Vec<Issue>) -> PolicyKind {
     };
     let missing = v.get("missing").and_then(|x| x.as_str()).unwrap_or("");
     let denominator = v.get("denominator").and_then(|x| x.as_str()).unwrap_or("");
+    let method = v.get("impute_method").and_then(|x| x.as_str()).unwrap_or("");
     if missing.is_empty() || denominator.is_empty() {
         review.push(issue(
             "policy_incomplete",
@@ -225,14 +243,26 @@ fn read_policy(submission: &Path, review: &mut Vec<Issue>) -> PolicyKind {
         ));
         return PolicyKind::Unsupported;
     }
-    match (missing, denominator) {
-        ("keep", "valid") => PolicyKind::Keep,
-        ("drop", "valid") => PolicyKind::Drop,
+    match (missing, denominator, method) {
+        ("keep", "valid", _) => PolicyKind::Keep,
+        ("drop", "valid", _) => PolicyKind::Drop,
+        ("impute", "total", "group_median") => PolicyKind::ImputeMedian,
+        ("impute", "total", "group_mean") => PolicyKind::ImputeMean,
+        ("impute", _, m) if m != "group_median" && m != "group_mean" && m != "" => {
+            review.push(issue(
+                "policy_unsupported",
+                format!(
+                    "impute_method={m} 暂未接入自动校验（支持 group_median / group_mean），待人工复核（不判错）"
+                ),
+            ));
+            PolicyKind::Unsupported
+        }
         _ => {
             review.push(issue(
                 "policy_unsupported",
                 format!(
-                    "策略 missing={missing} / denominator={denominator} 暂未接入自动校验分支，待人工复核（不判错）"
+                    "策略 missing={missing} / denominator={denominator} {} 暂未接入自动校验分支，待人工复核（不判错）",
+                    if method.is_empty() { String::new() } else { format!("/ impute_method={method}") }
                 ),
             ));
             PolicyKind::Unsupported
@@ -308,6 +338,8 @@ pub fn check_submission(meta: Option<&Path>, dataset: Option<&Path>, submission:
     let expected: Option<&[(&str, f64, i64, i64)]> = match policy {
         PolicyKind::Keep => Some(&EXPECTED_KEEP),
         PolicyKind::Drop => Some(&EXPECTED_DROP),
+        PolicyKind::ImputeMedian => Some(&EXPECTED_IMPUTE_MEDIAN),
+        PolicyKind::ImputeMean => Some(&EXPECTED_IMPUTE_MEAN),
         PolicyKind::Unsupported => None,
     };
 
@@ -532,6 +564,79 @@ mod tests {
         .unwrap();
         let rep2 = check_submission(Some(&meta), Some(&ds), &sub);
         assert!(!rep2.blocking.iter().any(|i| i.code == "raw_data_modified"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn impute_group_median_has_its_own_branch() {
+        let root = std::env::temp_dir().join(format!("shuhari_acc_impmed_{}", std::process::id()));
+        let sub = root.join("submission");
+        write_good_submission(&sub);
+        std::fs::write(
+            sub.join("policy.json"),
+            "{\"missing\":\"impute\",\"impute_method\":\"group_median\",\"denominator\":\"total\"}",
+        )
+        .unwrap();
+        // SJTU 中位数填补后期望 84.75/3/4；valid_n 仍为原始有效数 3
+        std::fs::write(
+            sub.join("summary.csv"),
+            "school,avg_score,valid_n,total_n\nHIT,79.25,4,4\nNUAA,77.0,1,2\nSJTU,84.75,3,4\nXJTLU,82.4,5,5\n",
+        )
+        .unwrap();
+        let rep = check_submission(None, None, &sub);
+        assert!(rep.blocking.is_empty(), "median blocking: {:?}", rep.blocking);
+        assert!(!rep.review.iter().any(|i| i.code == "policy_unsupported"));
+
+        // 填成均值口径（83.67）与中位数策略不符 → 阻断
+        std::fs::write(
+            sub.join("summary.csv"),
+            "school,avg_score,valid_n,total_n\nHIT,79.25,4,4\nNUAA,77.0,1,2\nSJTU,83.67,3,4\nXJTLU,82.4,5,5\n",
+        )
+        .unwrap();
+        let rep2 = check_submission(None, None, &sub);
+        assert!(rep2.blocking.iter().any(|i| i.code == "summary_wrong_value"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn impute_group_mean_has_its_own_branch() {
+        let root = std::env::temp_dir().join(format!("shuhari_acc_impmean_{}", std::process::id()));
+        let sub = root.join("submission");
+        write_good_submission(&sub);
+        std::fs::write(
+            sub.join("policy.json"),
+            "{\"missing\":\"impute\",\"impute_method\":\"group_mean\",\"denominator\":\"total\"}",
+        )
+        .unwrap();
+        // 均值填补后期望 SJTU 83.67/3/4（与 keep 基线巧合同值）
+        let rep = check_submission(None, None, &sub);
+        assert!(rep.blocking.is_empty(), "mean blocking: {:?}", rep.blocking);
+        assert!(!rep.review.iter().any(|i| i.code == "policy_unsupported"));
+
+        // 填成中位数口径（84.75）与均值策略不符 → 阻断
+        std::fs::write(
+            sub.join("summary.csv"),
+            "school,avg_score,valid_n,total_n\nHIT,79.25,4,4\nNUAA,77.0,1,2\nSJTU,84.75,3,4\nXJTLU,82.4,5,5\n",
+        )
+        .unwrap();
+        let rep2 = check_submission(None, None, &sub);
+        assert!(rep2.blocking.iter().any(|i| i.code == "summary_wrong_value"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn unknown_impute_method_is_review() {
+        let root = std::env::temp_dir().join(format!("shuhari_acc_impbad_{}", std::process::id()));
+        let sub = root.join("submission");
+        write_good_submission(&sub);
+        std::fs::write(
+            sub.join("policy.json"),
+            "{\"missing\":\"impute\",\"impute_method\":\"ffill\",\"denominator\":\"total\"}",
+        )
+        .unwrap();
+        let rep = check_submission(None, None, &sub);
+        assert!(rep.blocking.is_empty(), "blocking: {:?}", rep.blocking);
+        assert!(rep.review.iter().any(|i| i.code == "policy_unsupported"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

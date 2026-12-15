@@ -1,5 +1,13 @@
 # 更新日志
 
+## v1.5.11（2026-12-15）impute 策略分支自动校验（group_median / group_mean）
+- `acceptance_check` 新增两条独立验证分支：
+  - `{"missing":"impute","impute_method":"group_median","denominator":"total"}` → SJTU 84.75/3/4
+  - `{"missing":"impute","impute_method":"group_mean","denominator":"total"}` → SJTU 83.67/3/4
+  - 口径：按校有效分数中位数/均值填补缺失，`avg_score` 分母为组内全部行（含填补），`valid_n` 只计原始有效分数（填补不算真实观测）
+- 未知 `impute_method`、未支持组合仍标待复核；新增 3 个 Rust 单测（median 分支、mean 分支、未知方法待复核），验收相关测试共 11 个
+- README 补充 impute 分支口径与期望值
+
 ## v1.5.10（2026-12-15）开放策略 drop 分支自动校验 + 单元内联学习页
 - `acceptance_check`：`policy.json` 的 `missing:"drop", denominator:"valid"` 接入独立校验分支（NUAA total_n=1、SJTU total_n=3）；`keep` 仍为基线；`impute` / `denominator:"total"` 等仍标待复核；未支持/缺失策略只做 summary 结构校验、不做数值误判
 - 新增 3 个 Rust 单测（drop 分支、total 分母待复核、完整匹配资产通过），共 8 个验收相关测试
