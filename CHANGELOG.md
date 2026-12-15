@@ -1,5 +1,11 @@
 # 更新日志
 
+## v1.5.5（2026-12-15）P2 核心路径补齐 + 变体扩展
+- 新增 `py-mcm-12`「Day 9 筛选与导出」：expect_csv 结构化校验 + 2 组变体
+- 新增 `py-mcm-13`「Day 14 一键完整流程（综合迁移任务）」：清洗→缺失值→去重→筛选→分组汇总→导出，expect_csv + 2 组变体
+- `py-mcm-04/07/10/11` 等核心题补齐变体（换数据防背答案），全部变体参考解与硬编码失败测试通过
+- CI 新增独立 `content-check` job（安装 pandas 跑 `scripts/test-pandas-content.py`）+ 支持 `workflow_dispatch` 手动触发
+
 ## v1.5.4（2026-12-15）中文路径修复 + 判题 Python 探测 + 保存状态
 - 修复中文用户名机器判题 `os error 3`：`find_tool` 不再解析 GBK 编码的 `where.exe` 输出，改为直接遍历 PATH 目录（附带不再弹出控制台窗口）
 - Python 自动探测：优先选择能 `import pandas` 的解释器，并把它的目录注入终端 PATH（一键运行不再撞上没装 pandas 的 venv / 商店占位符）

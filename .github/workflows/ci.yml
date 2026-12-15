@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ["v*"]
@@ -73,3 +74,19 @@ jobs:
 
             > 语言包（langpack-*.zip）由维护者用 `build-langpacks.py` 在本地构建后手工上传——
             > 工具链快照不进 CI（省 400MB+ 下载与构建时间），构建脚本入库可复现。
+
+  # pandas 内容回归：参考解 + 题库生成源/导出/数据一致性（独立 job，不阻塞发版）
+  content-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: 安装 pandas
+        run: python -m pip install pandas
+      - name: pandas 内容回归
+        run: python scripts/test-pandas-content.py

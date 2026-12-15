@@ -216,6 +216,197 @@ const questions = [
         },
       ],
     }),
+
+  q("py-mcm-12", "Day 9：筛选与导出", 2,
+    "## Day 9：筛选与导出\n\n**任务**：读入 `" + L1 + "`，清理列名、统一 School（去空格+大写）、把 Score 转成数值（errors='coerce'），" +
+    "筛出 **2026 年、XJTLU、Score>80** 的记录，导出到当前目录的 `filtered.csv`，列名严格为 `team_id,school,year,score`（小写），按 team_id 升序，**不要 print**。\n\n" +
+    "**验收**：`filtered.csv` 恰好 2 行数据，列名与记录符合期望，数值允许 0.01 误差。\n\n" +
+    "> 多条件筛选时每个条件要加括号，并用 `&` 连接。筛选前后数量差多少，论文里要给出来。",
+    "import pandas as pd\n\n" +
+    "df = pd.read_csv(\"" + L1 + "\")\n" +
+    "df.columns = df.columns.str.strip()\n" +
+    "df[\"School\"] = df[\"School\"].str.strip().str.upper()\n" +
+    "df[\"Score\"] = pd.to_numeric(df[\"Score\"], errors=\"coerce\")\n\n" +
+    "# 1. 筛出 2026 年、XJTLU、Score>80 的记录\n" +
+    "\n" +
+    "# 2. 把列名改成小写 team_id / school / year / score\n" +
+    "\n" +
+    "# 3. 导出到 filtered.csv（index=False, encoding=\"utf-8-sig\"）\n" +
+    "\n" +
+    "# 4. 不用 print\n",
+    [
+      "多条件：(df['Year'] == 2026) & (df['School'] == 'XJTLU') & (df['Score'] > 80)",
+      "rename(columns={'Team ID': 'team_id', 'School': 'school', 'Year': 'year', 'Score': 'score'})",
+      "to_csv('filtered.csv', index=False, encoding='utf-8-sig')；sort_values('team_id')",
+    ],
+    "## 题解\n\n```python\n" +
+    "import pandas as pd\n\n" +
+    "df = pd.read_csv(\"" + L1 + "\")\n" +
+    "df.columns = df.columns.str.strip()\n" +
+    "df[\"School\"] = df[\"School\"].str.strip().str.upper()\n" +
+    "df[\"Score\"] = pd.to_numeric(df[\"Score\"], errors=\"coerce\")\n\n" +
+    "sel = df[(df[\"Year\"] == 2026) & (df[\"School\"] == \"XJTLU\") & (df[\"Score\"] > 80)].copy()\n" +
+    "sel = sel.rename(columns={\"Team ID\": \"team_id\", \"School\": \"school\", \"Year\": \"year\", \"Score\": \"score\"})\n" +
+    "sel[[\"team_id\", \"school\", \"year\", \"score\"]].sort_values(\"team_id\").to_csv(\n" +
+    "    \"filtered.csv\", index=False, encoding=\"utf-8-sig\"\n" +
+    ")\n" +
+    "```\n\n" +
+    "筛出 2 行：T13（95 分）、T19（84 分）。\n\n" +
+    "**美赛视角**：子样本筛选后一定要报告「从 N 行筛到 M 行」，否则读者不知道结论基于多少数据。",
+    "",
+    {
+      expect_csv: {
+        path: "filtered.csv",
+        columns: ["team_id", "school", "year", "score"],
+        rows: [
+          { team_id: "T13", school: "XJTLU", year: 2026, score: 95 },
+          { team_id: "T19", school: "XJTLU", year: 2026, score: 84 },
+        ],
+        key_columns: ["team_id"],
+        abs_tol: 0.01,
+        rel_tol: 0,
+      },
+      variant_cases: [
+        {
+          stdin: "", expected_stdout: "", timeout_ms: 20000, match_mode: "contains",
+          input_assets: [{
+            path: L1,
+            content: "Team ID, School ,Year,Score,Members\nX01, xjtlu ,2026,85,3\nX02,XJTLU,2026,79.5,3\nX03,XJTLU,2025,99,3\nX04,HIT,2026,88,3\nX05, XJTLU ,2026,,3\nX06,XJTLU,2026,81,2\n",
+          }],
+          expect_csv: {
+            path: "filtered.csv",
+            columns: ["team_id", "school", "year", "score"],
+            rows: [
+              { team_id: "X01", school: "XJTLU", year: 2026, score: 85 },
+              { team_id: "X06", school: "XJTLU", year: 2026, score: 81 },
+            ],
+            key_columns: ["team_id"],
+            abs_tol: 0.01,
+            rel_tol: 0,
+          },
+        },
+        {
+          stdin: "", expected_stdout: "", timeout_ms: 20000, match_mode: "contains",
+          input_assets: [{
+            path: L1,
+            content: "Team ID, School ,Year,Score,Members\nY10,SJTU,2026,90,3\nY11, XJTLU ,2026,88,3\nY12,XJTLU,2024,95,3\nY13,XJTLU,2026,缺考,3\n",
+          }],
+          expect_csv: {
+            path: "filtered.csv",
+            columns: ["team_id", "school", "year", "score"],
+            rows: [{ team_id: "Y11", school: "XJTLU", year: 2026, score: 88 }],
+            key_columns: ["team_id"],
+            abs_tol: 0.01,
+            rel_tol: 0,
+          },
+        },
+      ],
+    }),
+
+  q("py-mcm-13", "Day 14：一键完整流程（综合迁移任务）", 3,
+    "## Day 14：一键完整流程（综合迁移任务）\n\n" +
+    "把前面学到的清洗、缺失值语义、去重、筛选、分组汇总、导出串成一条流水线——这就是美赛从原始数据到论文表格的完整路径。\n\n" +
+    "**任务**：\n" +
+    "1. 读入 `" + L1 + "`，去掉列名首尾空格\n" +
+    "2. `School` 统一为去空格 + 全大写\n" +
+    "3. `Score` 用 `pd.to_numeric(..., errors='coerce')` 转数值\n" +
+    "4. **去掉完全重复的行**（`drop_duplicates()`）\n" +
+    "5. 只保留 `Year` 为 2025 或 2026 的行\n" +
+    "6. 按 `School` 分组，导出 `comprehensive_summary.csv`，列为 `school,avg_score,valid_n,total_n`：\n" +
+    "   - `avg_score`：有效分数的均值，保留 2 位小数\n" +
+    "   - `valid_n`：有效分数个数（`count`）\n" +
+    "   - `total_n`：该组总行数（`size`，含缺考/空值）\n" +
+    "7. 按 school 升序，**不要 print**\n\n" +
+    "**验收**：4 行数据，列名与数值符合期望（容差 0.01）。",
+    "import pandas as pd\n\n" +
+    "df = pd.read_csv(\"" + L1 + "\")\n" +
+    "df.columns = df.columns.str.strip()\n" +
+    "df[\"School\"] = df[\"School\"].str.strip().str.upper()\n" +
+    "df[\"Score\"] = pd.to_numeric(df[\"Score\"], errors=\"coerce\")\n" +
+    "df = df.drop_duplicates()\n" +
+    "df = df[df[\"Year\"].isin([2025, 2026])]\n\n" +
+    "# 1. 按 School 分组，同时算出 avg_score、valid_n、total_n\n" +
+    "\n" +
+    "# 2. 列名改成 school / avg_score / valid_n / total_n\n" +
+    "\n" +
+    "# 3. 按 school 升序导出 comprehensive_summary.csv（index=False, encoding=\"utf-8-sig\"）\n",
+    [
+      "grouped = df.groupby('School')；grouped['Score'].agg(avg_score=lambda s: round(s.mean(), 2), valid_n='count')",
+      "total_n 用 grouped.size()（行数），不要和 count（非空个数）混",
+      "reset_index() 后用 .columns 改名为小写，再 sort_values('school')",
+    ],
+    "## 题解\n\n```python\n" +
+    "import pandas as pd\n\n" +
+    "df = pd.read_csv(\"" + L1 + "\")\n" +
+    "df.columns = df.columns.str.strip()\n" +
+    "df[\"School\"] = df[\"School\"].str.strip().str.upper()\n" +
+    "df[\"Score\"] = pd.to_numeric(df[\"Score\"], errors=\"coerce\")\n" +
+    "df = df.drop_duplicates()\n" +
+    "df = df[df[\"Year\"].isin([2025, 2026])]\n\n" +
+    "grouped = df.groupby(\"School\")\n" +
+    "summary = grouped[\"Score\"].agg(avg_score=lambda s: round(s.mean(), 2), valid_n=\"count\").reset_index()\n" +
+    "summary[\"total_n\"] = grouped.size().values\n" +
+    "summary.columns = [\"school\", \"avg_score\", \"valid_n\", \"total_n\"]\n" +
+    "summary = summary.sort_values(\"school\")\n" +
+    "summary.to_csv(\"comprehensive_summary.csv\", index=False, encoding=\"utf-8-sig\")\n" +
+    "```\n\n" +
+    "结果 4 行：HIT 79.25 / 4 / 4、NUAA 77.0 / 1 / 2、SJTU 83.67 / 3 / 4、XJTLU 82.4 / 5 / 5。\n\n" +
+    "**注意 `valid_n` 与 `total_n` 的区别**：NUAA 在 2025–2026 有 2 行，但只有 1 个有效分数；只报均值不报样本量会误导结论。",
+    "",
+    {
+      expect_csv: {
+        path: "comprehensive_summary.csv",
+        columns: ["school", "avg_score", "valid_n", "total_n"],
+        rows: [
+          { school: "HIT", avg_score: 79.25, valid_n: 4, total_n: 4 },
+          { school: "NUAA", avg_score: 77.0, valid_n: 1, total_n: 2 },
+          { school: "SJTU", avg_score: 83.67, valid_n: 3, total_n: 4 },
+          { school: "XJTLU", avg_score: 82.4, valid_n: 5, total_n: 5 },
+        ],
+        key_columns: ["school"],
+        abs_tol: 0.01,
+        rel_tol: 0,
+      },
+      variant_cases: [
+        {
+          stdin: "", expected_stdout: "", timeout_ms: 20000, match_mode: "contains",
+          input_assets: [{
+            path: L1,
+            content: "Team ID, School ,Year,Score,Members\nZ01, alpha ,2025,80,3\nZ02,ALPHA,2026,90,3\nZ02,ALPHA,2026,90,3\nZ04,beta ,2024,100,3\nZ05, BETA ,2025,缺考,3\nZ06,BETA,2026,,3\nZ07,Gamma,2025,70,2\nZ08,BETA,2026,60,2\n",
+          }],
+          expect_csv: {
+            path: "comprehensive_summary.csv",
+            columns: ["school", "avg_score", "valid_n", "total_n"],
+            rows: [
+              { school: "ALPHA", avg_score: 85.0, valid_n: 2, total_n: 2 },
+              { school: "BETA", avg_score: 60.0, valid_n: 1, total_n: 3 },
+              { school: "GAMMA", avg_score: 70.0, valid_n: 1, total_n: 1 },
+            ],
+            key_columns: ["school"],
+            abs_tol: 0.01,
+            rel_tol: 0,
+          },
+        },
+        {
+          stdin: "", expected_stdout: "", timeout_ms: 20000, match_mode: "contains",
+          input_assets: [{
+            path: L1,
+            content: "Team ID, School ,Year,Score,Members\nW01, xjtlu ,2025,70,3\nW02,XJTLU,2026,88,3\nW02,XJTLU,2026,88,3\nW04,HIT,2024,99,3\nW05, hit ,2025,缺考,3\nW06,HIT,2026,60,3\n",
+          }],
+          expect_csv: {
+            path: "comprehensive_summary.csv",
+            columns: ["school", "avg_score", "valid_n", "total_n"],
+            rows: [
+              { school: "HIT", avg_score: 60.0, valid_n: 1, total_n: 2 },
+              { school: "XJTLU", avg_score: 79.0, valid_n: 2, total_n: 2 },
+            ],
+            key_columns: ["school"],
+            abs_tol: 0.01,
+            rel_tol: 0,
+          },
+        },
+      ],
+    }),
 ];
 
 function exportQuestions(targetDir) {

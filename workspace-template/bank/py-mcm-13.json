@@ -1,0 +1,156 @@
+{
+  "id": "py-mcm-13",
+  "lang": "python",
+  "title": "Day 14：一键完整流程（综合迁移任务）",
+  "difficulty": 3,
+  "tags": [
+    "数学建模",
+    "pandas"
+  ],
+  "statement_md": "## Day 14：一键完整流程（综合迁移任务）\n\n把前面学到的清洗、缺失值语义、去重、筛选、分组汇总、导出串成一条流水线——这就是美赛从原始数据到论文表格的完整路径。\n\n**任务**：\n1. 读入 `mcm/pandas_kit/data/level1_contest_raw.csv`，去掉列名首尾空格\n2. `School` 统一为去空格 + 全大写\n3. `Score` 用 `pd.to_numeric(..., errors='coerce')` 转数值\n4. **去掉完全重复的行**（`drop_duplicates()`）\n5. 只保留 `Year` 为 2025 或 2026 的行\n6. 按 `School` 分组，导出 `comprehensive_summary.csv`，列为 `school,avg_score,valid_n,total_n`：\n   - `avg_score`：有效分数的均值，保留 2 位小数\n   - `valid_n`：有效分数个数（`count`）\n   - `total_n`：该组总行数（`size`，含缺考/空值）\n7. 按 school 升序，**不要 print**\n\n**验收**：4 行数据，列名与数值符合期望（容差 0.01）。",
+  "starter_code": "import pandas as pd\n\ndf = pd.read_csv(\"mcm/pandas_kit/data/level1_contest_raw.csv\")\ndf.columns = df.columns.str.strip()\ndf[\"School\"] = df[\"School\"].str.strip().str.upper()\ndf[\"Score\"] = pd.to_numeric(df[\"Score\"], errors=\"coerce\")\ndf = df.drop_duplicates()\ndf = df[df[\"Year\"].isin([2025, 2026])]\n\n# 1. 按 School 分组，同时算出 avg_score、valid_n、total_n\n\n# 2. 列名改成 school / avg_score / valid_n / total_n\n\n# 3. 按 school 升序导出 comprehensive_summary.csv（index=False, encoding=\"utf-8-sig\"）\n",
+  "hints": [
+    "grouped = df.groupby('School')；grouped['Score'].agg(avg_score=lambda s: round(s.mean(), 2), valid_n='count')",
+    "total_n 用 grouped.size()（行数），不要和 count（非空个数）混",
+    "reset_index() 后用 .columns 改名为小写，再 sort_values('school')"
+  ],
+  "editorial_md": "## 题解\n\n```python\nimport pandas as pd\n\ndf = pd.read_csv(\"mcm/pandas_kit/data/level1_contest_raw.csv\")\ndf.columns = df.columns.str.strip()\ndf[\"School\"] = df[\"School\"].str.strip().str.upper()\ndf[\"Score\"] = pd.to_numeric(df[\"Score\"], errors=\"coerce\")\ndf = df.drop_duplicates()\ndf = df[df[\"Year\"].isin([2025, 2026])]\n\ngrouped = df.groupby(\"School\")\nsummary = grouped[\"Score\"].agg(avg_score=lambda s: round(s.mean(), 2), valid_n=\"count\").reset_index()\nsummary[\"total_n\"] = grouped.size().values\nsummary.columns = [\"school\", \"avg_score\", \"valid_n\", \"total_n\"]\nsummary = summary.sort_values(\"school\")\nsummary.to_csv(\"comprehensive_summary.csv\", index=False, encoding=\"utf-8-sig\")\n```\n\n结果 4 行：HIT 79.25 / 4 / 4、NUAA 77.0 / 1 / 2、SJTU 83.67 / 3 / 4、XJTLU 82.4 / 5 / 5。\n\n**注意 `valid_n` 与 `total_n` 的区别**：NUAA 在 2025–2026 有 2 行，但只有 1 个有效分数；只报均值不报样本量会误导结论。",
+  "reference_code": "import pandas as pd\nimport pandas as pd\n\ndf = pd.read_csv(\"mcm/pandas_kit/data/level1_contest_raw.csv\")\ndf.columns = df.columns.str.strip()\ndf[\"School\"] = df[\"School\"].str.strip().str.upper()\ndf[\"Score\"] = pd.to_numeric(df[\"Score\"], errors=\"coerce\")\ndf = df.drop_duplicates()\ndf = df[df[\"Year\"].isin([2025, 2026])]\n\ngrouped = df.groupby(\"School\")\nsummary = grouped[\"Score\"].agg(avg_score=lambda s: round(s.mean(), 2), valid_n=\"count\").reset_index()\nsummary[\"total_n\"] = grouped.size().values\nsummary.columns = [\"school\", \"avg_score\", \"valid_n\", \"total_n\"]\nsummary = summary.sort_values(\"school\")\nsummary.to_csv(\"comprehensive_summary.csv\", index=False, encoding=\"utf-8-sig\")\n",
+  "content_version": "1.1",
+  "test_cases": [
+    {
+      "stdin": "",
+      "expected_stdout": "",
+      "timeout_ms": 20000,
+      "match_mode": "contains",
+      "expect_csv": {
+        "path": "comprehensive_summary.csv",
+        "columns": [
+          "school",
+          "avg_score",
+          "valid_n",
+          "total_n"
+        ],
+        "rows": [
+          {
+            "school": "HIT",
+            "avg_score": 79.25,
+            "valid_n": 4,
+            "total_n": 4
+          },
+          {
+            "school": "NUAA",
+            "avg_score": 77,
+            "valid_n": 1,
+            "total_n": 2
+          },
+          {
+            "school": "SJTU",
+            "avg_score": 83.67,
+            "valid_n": 3,
+            "total_n": 4
+          },
+          {
+            "school": "XJTLU",
+            "avg_score": 82.4,
+            "valid_n": 5,
+            "total_n": 5
+          }
+        ],
+        "key_columns": [
+          "school"
+        ],
+        "abs_tol": 0.01,
+        "rel_tol": 0
+      }
+    }
+  ],
+  "variant_cases": [
+    {
+      "stdin": "",
+      "expected_stdout": "",
+      "timeout_ms": 20000,
+      "match_mode": "contains",
+      "input_assets": [
+        {
+          "path": "mcm/pandas_kit/data/level1_contest_raw.csv",
+          "content": "Team ID, School ,Year,Score,Members\nZ01, alpha ,2025,80,3\nZ02,ALPHA,2026,90,3\nZ02,ALPHA,2026,90,3\nZ04,beta ,2024,100,3\nZ05, BETA ,2025,缺考,3\nZ06,BETA,2026,,3\nZ07,Gamma,2025,70,2\nZ08,BETA,2026,60,2\n"
+        }
+      ],
+      "expect_csv": {
+        "path": "comprehensive_summary.csv",
+        "columns": [
+          "school",
+          "avg_score",
+          "valid_n",
+          "total_n"
+        ],
+        "rows": [
+          {
+            "school": "ALPHA",
+            "avg_score": 85,
+            "valid_n": 2,
+            "total_n": 2
+          },
+          {
+            "school": "BETA",
+            "avg_score": 60,
+            "valid_n": 1,
+            "total_n": 3
+          },
+          {
+            "school": "GAMMA",
+            "avg_score": 70,
+            "valid_n": 1,
+            "total_n": 1
+          }
+        ],
+        "key_columns": [
+          "school"
+        ],
+        "abs_tol": 0.01,
+        "rel_tol": 0
+      }
+    },
+    {
+      "stdin": "",
+      "expected_stdout": "",
+      "timeout_ms": 20000,
+      "match_mode": "contains",
+      "input_assets": [
+        {
+          "path": "mcm/pandas_kit/data/level1_contest_raw.csv",
+          "content": "Team ID, School ,Year,Score,Members\nW01, xjtlu ,2025,70,3\nW02,XJTLU,2026,88,3\nW02,XJTLU,2026,88,3\nW04,HIT,2024,99,3\nW05, hit ,2025,缺考,3\nW06,HIT,2026,60,3\n"
+        }
+      ],
+      "expect_csv": {
+        "path": "comprehensive_summary.csv",
+        "columns": [
+          "school",
+          "avg_score",
+          "valid_n",
+          "total_n"
+        ],
+        "rows": [
+          {
+            "school": "HIT",
+            "avg_score": 60,
+            "valid_n": 1,
+            "total_n": 2
+          },
+          {
+            "school": "XJTLU",
+            "avg_score": 79,
+            "valid_n": 2,
+            "total_n": 2
+          }
+        ],
+        "key_columns": [
+          "school"
+        ],
+        "abs_tol": 0.01,
+        "rel_tol": 0
+      }
+    }
+  ]
+}

@@ -24,7 +24,7 @@ def digest(path):
 
 def main():
     files = sorted(BANK.glob("py-mcm-*.json"))
-    assert len(files) == 11
+    assert len(files) == 13, f"pandas 题库应为 13 题，实际 {len(files)}"
     watched = files + [ROOT / "mcm-bank.cjs", KIT / "week2_answers.py"] + sorted((KIT / "data").glob("*.csv"))
     before = {path: digest(path) for path in watched}
     raw = pd.read_csv(KIT / "data" / "level1_contest_raw.csv")
@@ -137,7 +137,7 @@ def main():
             assert expected in output.stdout, f"{question['id']}: {output.stdout!r}"
             print("PASS", question["id"], output.stdout.strip())
     assert all(digest(path) == previous for path, previous in before.items()), "source files changed during check"
-    print("PASS Python", sys.version.split()[0], "pandas", pd.__version__, "10 references; source/export parity; source files unchanged")
+    print("PASS Python", sys.version.split()[0], "pandas", pd.__version__, f"{len(files)} references; source/export parity; source files unchanged")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,132 @@
+{
+  "id": "py-mcm-12",
+  "lang": "python",
+  "title": "Day 9：筛选与导出",
+  "difficulty": 2,
+  "tags": [
+    "数学建模",
+    "pandas"
+  ],
+  "statement_md": "## Day 9：筛选与导出\n\n**任务**：读入 `mcm/pandas_kit/data/level1_contest_raw.csv`，清理列名、统一 School（去空格+大写）、把 Score 转成数值（errors='coerce'），筛出 **2026 年、XJTLU、Score>80** 的记录，导出到当前目录的 `filtered.csv`，列名严格为 `team_id,school,year,score`（小写），按 team_id 升序，**不要 print**。\n\n**验收**：`filtered.csv` 恰好 2 行数据，列名与记录符合期望，数值允许 0.01 误差。\n\n> 多条件筛选时每个条件要加括号，并用 `&` 连接。筛选前后数量差多少，论文里要给出来。",
+  "starter_code": "import pandas as pd\n\ndf = pd.read_csv(\"mcm/pandas_kit/data/level1_contest_raw.csv\")\ndf.columns = df.columns.str.strip()\ndf[\"School\"] = df[\"School\"].str.strip().str.upper()\ndf[\"Score\"] = pd.to_numeric(df[\"Score\"], errors=\"coerce\")\n\n# 1. 筛出 2026 年、XJTLU、Score>80 的记录\n\n# 2. 把列名改成小写 team_id / school / year / score\n\n# 3. 导出到 filtered.csv（index=False, encoding=\"utf-8-sig\"）\n\n# 4. 不用 print\n",
+  "hints": [
+    "多条件：(df['Year'] == 2026) & (df['School'] == 'XJTLU') & (df['Score'] > 80)",
+    "rename(columns={'Team ID': 'team_id', 'School': 'school', 'Year': 'year', 'Score': 'score'})",
+    "to_csv('filtered.csv', index=False, encoding='utf-8-sig')；sort_values('team_id')"
+  ],
+  "editorial_md": "## 题解\n\n```python\nimport pandas as pd\n\ndf = pd.read_csv(\"mcm/pandas_kit/data/level1_contest_raw.csv\")\ndf.columns = df.columns.str.strip()\ndf[\"School\"] = df[\"School\"].str.strip().str.upper()\ndf[\"Score\"] = pd.to_numeric(df[\"Score\"], errors=\"coerce\")\n\nsel = df[(df[\"Year\"] == 2026) & (df[\"School\"] == \"XJTLU\") & (df[\"Score\"] > 80)].copy()\nsel = sel.rename(columns={\"Team ID\": \"team_id\", \"School\": \"school\", \"Year\": \"year\", \"Score\": \"score\"})\nsel[[\"team_id\", \"school\", \"year\", \"score\"]].sort_values(\"team_id\").to_csv(\n    \"filtered.csv\", index=False, encoding=\"utf-8-sig\"\n)\n```\n\n筛出 2 行：T13（95 分）、T19（84 分）。\n\n**美赛视角**：子样本筛选后一定要报告「从 N 行筛到 M 行」，否则读者不知道结论基于多少数据。",
+  "reference_code": "import pandas as pd\nimport pandas as pd\n\ndf = pd.read_csv(\"mcm/pandas_kit/data/level1_contest_raw.csv\")\ndf.columns = df.columns.str.strip()\ndf[\"School\"] = df[\"School\"].str.strip().str.upper()\ndf[\"Score\"] = pd.to_numeric(df[\"Score\"], errors=\"coerce\")\n\nsel = df[(df[\"Year\"] == 2026) & (df[\"School\"] == \"XJTLU\") & (df[\"Score\"] > 80)].copy()\nsel = sel.rename(columns={\"Team ID\": \"team_id\", \"School\": \"school\", \"Year\": \"year\", \"Score\": \"score\"})\nsel[[\"team_id\", \"school\", \"year\", \"score\"]].sort_values(\"team_id\").to_csv(\n    \"filtered.csv\", index=False, encoding=\"utf-8-sig\"\n)\n",
+  "content_version": "1.1",
+  "test_cases": [
+    {
+      "stdin": "",
+      "expected_stdout": "",
+      "timeout_ms": 20000,
+      "match_mode": "contains",
+      "expect_csv": {
+        "path": "filtered.csv",
+        "columns": [
+          "team_id",
+          "school",
+          "year",
+          "score"
+        ],
+        "rows": [
+          {
+            "team_id": "T13",
+            "school": "XJTLU",
+            "year": 2026,
+            "score": 95
+          },
+          {
+            "team_id": "T19",
+            "school": "XJTLU",
+            "year": 2026,
+            "score": 84
+          }
+        ],
+        "key_columns": [
+          "team_id"
+        ],
+        "abs_tol": 0.01,
+        "rel_tol": 0
+      }
+    }
+  ],
+  "variant_cases": [
+    {
+      "stdin": "",
+      "expected_stdout": "",
+      "timeout_ms": 20000,
+      "match_mode": "contains",
+      "input_assets": [
+        {
+          "path": "mcm/pandas_kit/data/level1_contest_raw.csv",
+          "content": "Team ID, School ,Year,Score,Members\nX01, xjtlu ,2026,85,3\nX02,XJTLU,2026,79.5,3\nX03,XJTLU,2025,99,3\nX04,HIT,2026,88,3\nX05, XJTLU ,2026,,3\nX06,XJTLU,2026,81,2\n"
+        }
+      ],
+      "expect_csv": {
+        "path": "filtered.csv",
+        "columns": [
+          "team_id",
+          "school",
+          "year",
+          "score"
+        ],
+        "rows": [
+          {
+            "team_id": "X01",
+            "school": "XJTLU",
+            "year": 2026,
+            "score": 85
+          },
+          {
+            "team_id": "X06",
+            "school": "XJTLU",
+            "year": 2026,
+            "score": 81
+          }
+        ],
+        "key_columns": [
+          "team_id"
+        ],
+        "abs_tol": 0.01,
+        "rel_tol": 0
+      }
+    },
+    {
+      "stdin": "",
+      "expected_stdout": "",
+      "timeout_ms": 20000,
+      "match_mode": "contains",
+      "input_assets": [
+        {
+          "path": "mcm/pandas_kit/data/level1_contest_raw.csv",
+          "content": "Team ID, School ,Year,Score,Members\nY10,SJTU,2026,90,3\nY11, XJTLU ,2026,88,3\nY12,XJTLU,2024,95,3\nY13,XJTLU,2026,缺考,3\n"
+        }
+      ],
+      "expect_csv": {
+        "path": "filtered.csv",
+        "columns": [
+          "team_id",
+          "school",
+          "year",
+          "score"
+        ],
+        "rows": [
+          {
+            "team_id": "Y11",
+            "school": "XJTLU",
+            "year": 2026,
+            "score": 88
+          }
+        ],
+        "key_columns": [
+          "team_id"
+        ],
+        "abs_tol": 0.01,
+        "rel_tol": 0
+      }
+    }
+  ]
+}
