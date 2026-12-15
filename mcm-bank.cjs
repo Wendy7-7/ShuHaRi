@@ -53,7 +53,15 @@ const questions = [
     "import pandas as pd\n\ndf = pd.read_csv(\"" + L1 + "\")\ndf.columns = df.columns.str.strip()\n\n# 打印每列缺失值数量的字典\n",
     ["isna() 返回同形状的布尔表", "sum() 按列计数，to_dict() 转成字典方便看"],
     "## 题解\n\n```python\ndf = pd.read_csv(\"" + L1 + "\")\ndf.columns = df.columns.str.strip()\nprint(df.isna().sum().to_dict())\n```\n\n应该看到 Year 和 Members 各缺 1 个。",
-    "'Year': 1"),
+    "'Year': 1", {
+      variant_cases: [{
+        stdin: "", expected_stdout: "'Year': 2", timeout_ms: 20000, match_mode: "contains",
+        input_assets: [{
+          path: L1,
+          content: "Team ID, School ,Year,Score,Members\nA1, HIT ,2024,80,3\nA2,NUAA,,90,\nA3, SJTU ,2025,缺考,3\nA4,XJTLU,2025,,\nA5, HIT ,,70,2\nA6,XJTLU,2026,88,3\n",
+        }],
+      }],
+    }),
 
   q("py-mcm-05", "Day 5：同一所学校有 4 种写法", 2,
     "## Day 5：同一所学校有 4 种写法\n\n`School` 列里 XJTLU 有 `XJTLU`、`xjtlu `、` XJTLU`、`xjtlu` 等写法。\n\n**任务**：清理列名后，把 School 列**统一为去首尾空格 + 全大写**，然后统计统一后 XJTLU 出现的**行数**并打印。\n\n**验收**：输出 `9`（包含那条重复记录）。\n\n> 不统一写法就 groupby，同一所学校会被拆成 4 组——这是美赛数据清洗最常见的坑。",
@@ -74,7 +82,15 @@ const questions = [
     "import pandas as pd\n\ndf = pd.read_csv(\"" + L1 + "\")\ndf.columns = df.columns.str.strip()\ndf['School'] = df['School'].str.strip().str.upper()\ndf['Score_raw'] = df['Score'].copy()\ndf['Score'] = pd.to_numeric(df['Score_raw'], errors='coerce')\ndf['Score_status'] = 'observed'\ndf.loc[df['Score_raw'].isna(), 'Score_status'] = 'unknown'\ndf.loc[df['Score_raw'].eq('缺考'), 'Score_status'] = 'absent'\ndf.loc[df['Score'].isna() & df['Score_raw'].notna() & ~df['Score_raw'].eq('缺考'), 'Score_status'] = 'parse_error'\n\n# 计算 XJTLU 的平均分，保留 2 位小数打印\n",
     ["先筛选 df[df['School'] == 'XJTLU']，再取 Score.mean()", "round(x, 2) 或 f'{x:.2f}' 都能保留两位小数"],
     "## 题解\n\n```python\ndf = pd.read_csv(\"" + L1 + "\")\ndf.columns = df.columns.str.strip()\ndf['School'] = df['School'].str.strip().str.upper()\ndf['Score_raw'] = df['Score'].copy()\ndf['Score'] = pd.to_numeric(df['Score_raw'], errors='coerce')\ndf['Score_status'] = 'observed'\ndf.loc[df['Score_raw'].isna(), 'Score_status'] = 'unknown'\ndf.loc[df['Score_raw'].eq('缺考'), 'Score_status'] = 'absent'\ndf.loc[df['Score'].isna() & df['Score_raw'].notna() & ~df['Score_raw'].eq('缺考'), 'Score_status'] = 'parse_error'\nxj = df[df['School'] == 'XJTLU']\nprint(round(xj['Score'].mean(), 2))\n```\n\n结果 83.5。如果先 drop_duplicates 去掉重复行，均值会变成 82.285714…（两位小数为 82.29）——体会「清洗顺序影响结果」。",
-    "83.5"),
+    "83.5", {
+      variant_cases: [{
+        stdin: "", expected_stdout: "79.0", timeout_ms: 20000, match_mode: "contains",
+        input_assets: [{
+          path: L1,
+          content: "Team ID, School ,Year,Score,Members\nB1, xjtlu ,2024,70,3\nB2,XJTLU,2025,88,3\nB3, XJTLU,2026,缺考,3\nB4,XJTLU,2026,,3\nB5,HIT,2025,95,3\nB6,NUAA,2025,60,3\n",
+        }],
+      }],
+    }),
 
   q("py-mcm-08", "Day 8：合并两表时多出来的那一行", 3,
     "## Day 8：合并两表时多出来的那一行\n\n`level2_scores_raw.csv`（16 行成绩）和 `level2_teams_raw.csv`（队伍信息）要用 `team_id` 合并。\n\n**陷阱**：两表的 team_id 有大小写和空格不一致，而且 teams 表里 team_id 有重复键。\n\n**任务**：\n1. 两表 team_id 都清洗为去空格 + 大写\n2. **不做任何去重**，直接 `pd.merge(scores, teams, on='team_id')`\n3. 打印合并后的 `merged.shape`\n\n**验收**：输出包含 `(17, 7)`——比 scores 的 16 行多了 1 行！\n\n> 想想为什么会多一行？这就是 merge 的「一对多膨胀」。下一题我们解决它。",
@@ -95,7 +111,15 @@ const questions = [
     "import pandas as pd\n\ndf = pd.read_csv(\"" + L1 + "\")\ndf.columns = df.columns.str.strip()\ndf['School'] = df['School'].str.strip().str.upper()\ndf['Score_raw'] = df['Score'].copy()\ndf['Score'] = pd.to_numeric(df['Score_raw'], errors='coerce')\ndf['Score_status'] = 'observed'\ndf.loc[df['Score_raw'].isna(), 'Score_status'] = 'unknown'\ndf.loc[df['Score_raw'].eq('缺考'), 'Score_status'] = 'absent'\ndf.loc[df['Score'].isna() & df['Score_raw'].notna() & ~df['Score_raw'].eq('缺考'), 'Score_status'] = 'parse_error'\n\n# 按学校分组求平均分，找出最高的一所，按格式打印\n",
     ["df.groupby('School')['Score'].mean() 得到每校平均分", "sort_values(ascending=False) 后取第一行", "格式化：f'{school} {mean:.2f}'"],
     "## 题解\n\n```python\ndf = pd.read_csv(\"" + L1 + "\")\ndf.columns = df.columns.str.strip()\ndf['School'] = df['School'].str.strip().str.upper()\ndf['Score_raw'] = df['Score'].copy()\ndf['Score'] = pd.to_numeric(df['Score_raw'], errors='coerce')\ndf['Score_status'] = 'observed'\ndf.loc[df['Score_raw'].isna(), 'Score_status'] = 'unknown'\ndf.loc[df['Score_raw'].eq('缺考'), 'Score_status'] = 'absent'\ndf.loc[df['Score'].isna() & df['Score_raw'].notna() & ~df['Score_raw'].eq('缺考'), 'Score_status'] = 'parse_error'\nmeans = df.groupby('School')['Score'].mean().sort_values(ascending=False)\nprint(f'{means.index[0]} {means.iloc[0]:.2f}')\n```\n\n结果 SJTU 83.67。将所有转换后空分数填 0 时，SJTU 为 62.75，但 XJTLU 为 74.22、HIT 为 79.25，最高会变成 HIT。结论取决于完整处理口径。缺考、原始空值和解析失败应保留原值与状态，不能盲目填零或均值。",
-    "SJTU 83.67"),
+    "SJTU 83.67", {
+      variant_cases: [{
+        stdin: "", expected_stdout: "NUAA 91.50", timeout_ms: 20000, match_mode: "contains",
+        input_assets: [{
+          path: L1,
+          content: "Team ID, School ,Year,Score,Members\nC1, hit ,2024,80,3\nC2,HIT,2025,82,3\nC3, NUAA ,2024,90,3\nC4,NUAA,2025,93,3\nC5,SJTU,2025,85,3\nC6, XJTLU,2025,70,3\nC7,XJTLU,2026,75,3\n",
+        }],
+      }],
+    }),
 
   q("py-mcm-11", "Day 12：多指标汇总并导出", 3,
     "## Day 12：多指标汇总并导出\n\n" +

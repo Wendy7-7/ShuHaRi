@@ -24,5 +24,19 @@
       "timeout_ms": 20000,
       "match_mode": "contains"
     }
+  ],
+  "variant_cases": [
+    {
+      "stdin": "",
+      "expected_stdout": "NUAA 91.50",
+      "timeout_ms": 20000,
+      "match_mode": "contains",
+      "input_assets": [
+        {
+          "path": "mcm/pandas_kit/data/level1_contest_raw.csv",
+          "content": "Team ID, School ,Year,Score,Members\nC1, hit ,2024,80,3\nC2,HIT,2025,82,3\nC3, NUAA ,2024,90,3\nC4,NUAA,2025,93,3\nC5,SJTU,2025,85,3\nC6, XJTLU,2025,70,3\nC7,XJTLU,2026,75,3\n"
+        }
+      ]
+    }
   ]
 }
