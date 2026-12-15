@@ -33,10 +33,30 @@ pub fn template_dir() -> Option<PathBuf> {
     None
 }
 
+/// 符号链接 / Windows 重解析点（junction 等）：扫描教学材料时一律不跟随，避免越界写入或循环
+fn is_link_or_reparse(entry: &std::fs::DirEntry) -> bool {
+    let Ok(md) = std::fs::symlink_metadata(entry.path()) else { return false; };
+    if md.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    false
+}
+
 fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, String)>) -> Result<(), String> {
     let entries = std::fs::read_dir(dir).map_err(|e| format!("读取目录失败 {}: {e}", dir.display()))?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
+        if is_link_or_reparse(&entry) {
+            continue;
+        }
         let path = entry.path();
         if path.is_dir() {
             collect_files(root, &path, out)?;
@@ -207,6 +227,39 @@ mod tests {
         std::fs::write(src.join("mcm/pandas_kit/a.md"), "new").unwrap();
         let res = sync_from(&src, &ws, &backup);
         assert!(res.is_err(), "写入失败时应返回 Err 而不是 panic 或静默成功");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn collect_files_skips_junction_and_never_follows_outside() {
+        let root = std::env::temp_dir().join(format!("shuhari_junction_test_{}", std::process::id()));
+        let src = root.join("src");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(src.join("mcm/pandas_kit")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(src.join("mcm/pandas_kit/ok.md"), "ok").unwrap();
+        std::fs::write(outside.join("evil.md"), "evil").unwrap();
+        let link = src.join("mcm/linked");
+        let status = std::process::Command::new("cmd")
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                link.to_str().unwrap(),
+                outside.to_str().unwrap(),
+            ])
+            .status();
+        // 无权限创建 junction 时跳过（不视为失败）；创建成功则必须不跟随
+        if !matches!(status, Ok(s) if s.success()) || !link.exists() {
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
+        let mut files = Vec::new();
+        collect_files(&src, &src, &mut files).unwrap();
+        let rels: Vec<String> = files.iter().map(|(_, r)| r.clone()).collect();
+        assert!(rels.iter().any(|r| r == "mcm/pandas_kit/ok.md"), "rels={rels:?}");
+        assert!(!rels.iter().any(|r| r.contains("evil")), "junction 被跟随：{rels:?}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

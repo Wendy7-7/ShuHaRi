@@ -82,6 +82,223 @@ function bank(): any[] {
 const callbacks = new Map<number, (msg: any) => void>();
 let cbSeq = 1;
 
+const PYODIDE_VERSION = "0.26.4";
+const PYODIDE_BASE = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
+let pyodidePromise: Promise<any> | null = null;
+
+const PY_RUNNER = `
+import json as _json, io as _io, os as _os, sys as _sys, contextlib as _contextlib, traceback as _traceback
+
+def _shuhari_run(root, code_path):
+    _os.chdir(root)
+    if root not in _sys.path:
+        _sys.path.insert(0, root)
+    buf = _io.StringIO()
+    err = ""
+    try:
+        with _contextlib.redirect_stdout(buf):
+            with open(code_path, encoding="utf-8") as f:
+                src = f.read()
+            ns = {"__name__": "__main__", "__file__": code_path}
+            exec(compile(src, code_path, "exec"), ns)
+        rc = 0
+    except BaseException:
+        err = _traceback.format_exc()
+        rc = 1
+    return _json.dumps({"stdout": buf.getvalue(), "stderr": err, "code": rc})
+
+def _shuhari_rmtree(p):
+    import shutil
+    shutil.rmtree(p, ignore_errors=True)
+`;
+
+/** 浏览器预览模式：懒加载 Pyodide（WebAssembly CPython + pandas）真实运行提交代码 */
+function loadPyodideOnce(): Promise<any> {
+  if (pyodidePromise) return pyodidePromise;
+  pyodidePromise = new Promise((resolve, reject) => {
+    const w = window as any;
+    const start = () => {
+      w.loadPyodide({ indexURL: PYODIDE_BASE })
+        .then(async (py: any) => {
+          await py.loadPackage("pandas");
+          await py.runPythonAsync(PY_RUNNER);
+          resolve(py);
+        })
+        .catch(reject);
+    };
+    if (typeof w.loadPyodide === "function") return start();
+    const s = document.createElement("script");
+    s.src = `${PYODIDE_BASE}pyodide.js`;
+    s.onload = start;
+    s.onerror = () => reject(new Error("Pyodide 脚本加载失败（需要联网访问 CDN）"));
+    document.head.appendChild(s);
+  });
+  return pyodidePromise;
+}
+
+function parseCsvText(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cur = "";
+  let inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { cur += '"'; i++; } else inQ = false;
+      } else cur += ch;
+    } else if (ch === '"') inQ = true;
+    else if (ch === ",") { row.push(cur); cur = ""; }
+    else if (ch === "\n") { row.push(cur); rows.push(row); row = []; cur = ""; }
+    else if (ch === "\r") { /* skip */ }
+    else cur += ch;
+  }
+  if (cur.length > 0 || row.length > 0) { row.push(cur); rows.push(row); }
+  return rows
+    .map((r) => r.map((c) => c.trim()))
+    .filter((r) => r.length > 1 || (r.length === 1 && r[0] !== ""));
+}
+
+function checkCsvSpec(text: string, spec: any): string | null {
+  const rows = parseCsvText(text.replace(/^\ufeff/, ""));
+  if (!rows.length) return "CSV 为空";
+  const header = rows[0];
+  const cols: string[] = spec.columns ?? [];
+  if (header.length !== cols.length || header.some((h, i) => h !== cols[i])) {
+    return `列名不符：${header.join(",")}（应为 ${cols.join(",")}）`;
+  }
+  const data = rows.slice(1);
+  const keyCols: string[] = spec.key_columns ?? [];
+  const absTol = typeof spec.abs_tol === "number" ? spec.abs_tol : 1e-8;
+  const expRows: any[] = spec.rows ?? [];
+  const idx = new Map<string, number>();
+  data.forEach((r, i) => {
+    const key = keyCols.length ? keyCols.map((k) => r[cols.indexOf(k)]).join("|") : String(i);
+    idx.set(key, i);
+  });
+  if (data.length !== expRows.length) return `行数 ${data.length} 与期望 ${expRows.length} 不符`;
+  for (const er of expRows) {
+    const key = keyCols.length ? keyCols.map((k) => String(er[k])).join("|") : "0";
+    const ri = idx.get(key);
+    if (ri === undefined) return `缺少期望分组 ${key}`;
+    const row = data[ri];
+    for (const col of cols) {
+      const gi = cols.indexOf(col);
+      const ev = er[col];
+      if (typeof ev === "number") {
+        const gv = Number(row[gi]);
+        if (!Number.isFinite(gv) || Math.abs(gv - ev) > absTol) {
+          return `${key} 的 ${col}=${row[gi]}，期望 ${ev}`;
+        }
+      } else if (ev !== undefined && row[gi] !== String(ev)) {
+        return `${key} 的 ${col}=${row[gi]}，期望 ${ev}`;
+      }
+    }
+  }
+  return null;
+}
+
+async function runJudgePyodide(args: any): Promise<any[]> {
+  const cases = Array.isArray(args.cases) ? args.cases : [];
+  let py: any;
+  try {
+    py = await loadPyodideOnce();
+  } catch (e) {
+    return cases.map((c: any, i: number) => ({
+      index: i,
+      pass: true,
+      status: "通过（Pyodide 未加载，模拟）",
+      expected: c.expected_stdout || null,
+      actual: "Pyodide 加载失败，回退到模拟结果：" + String(e).slice(0, 140),
+      time_ms: 1,
+    }));
+  }
+  const codeRel = relOf(String(args.codePath ?? ""));
+  const code = fs()[codeRel] ?? "";
+  const results: any[] = [];
+  for (let ci = 0; ci < cases.length; ci++) {
+    const c = cases[ci] ?? {};
+    const started = performance.now();
+    const root = `/tmp/shujudge_${Date.now()}_${ci}`;
+    try {
+      py.FS.mkdirTree(`${root}/mcm/pandas_kit/data`);
+      for (const k of Object.keys(fs())) {
+        if (!k.startsWith("mcm/pandas_kit/data/")) continue;
+        const p = `${root}/${k}`;
+        py.FS.writeFile(p, fs()[k], { encoding: "utf8" });
+      }
+      for (const a of c.input_assets ?? []) {
+        if (!a?.path) continue;
+        const p = `${root}/${String(a.path).replace(/^\/+/, "")}`;
+        const dir = p.slice(0, p.lastIndexOf("/"));
+        if (dir) py.FS.mkdirTree(dir);
+        py.FS.writeFile(p, String(a.content ?? ""), { encoding: "utf8" });
+      }
+      const codePath = `${root}/__main__.py`;
+      py.FS.writeFile(codePath, code, { encoding: "utf8" });
+      let runRes: any = { code: 1, stdout: "", stderr: "" };
+      try {
+        const raw = await py.runPythonAsync(
+          `_shuhari_run(${JSON.stringify(root)}, ${JSON.stringify(codePath)})`,
+        );
+        runRes = JSON.parse(String(raw));
+      } catch (e) {
+        runRes = { code: 1, stdout: "", stderr: String(e) };
+      }
+      let pass = false;
+      let status = "运行错误";
+      let expected: string | null = c.expected_stdout || null;
+      let actual: string | null = runRes.stderr || runRes.stdout || "";
+      if (runRes.code !== 0) {
+        const lines = String(runRes.stderr).trim().split(/\r?\n/).filter(Boolean);
+        actual = lines.slice(-1)[0] ?? "运行失败";
+        status = "运行错误";
+      } else {
+        const norm = (s: string) => String(s).replace(/\r\n/g, "\n");
+        const expOut = String(c.expected_stdout ?? "");
+        let outOk = true;
+        if (expOut) {
+          outOk = c.match_mode === "exact"
+            ? norm(runRes.stdout).trim() === norm(expOut).trim()
+            : norm(runRes.stdout).includes(norm(expOut));
+        }
+        if (!outOk) {
+          status = "答案错误";
+          actual = runRes.stdout;
+        } else if (c.expect_csv) {
+          const p = `${root}/${String(c.expect_csv.path).replace(/^\/+/, "")}`;
+          if (!py.FS.analyzePath(p).exists) {
+            status = "产物不符";
+            actual = `缺少产物 ${c.expect_csv.path}`;
+          } else {
+            const text = String(py.FS.readFile(p, { encoding: "utf8" }));
+            const err = checkCsvSpec(text, c.expect_csv);
+            if (err) { status = "产物不符"; actual = err; }
+            else { pass = true; status = "通过"; actual = "产物校验通过（Pyodide 实跑）"; }
+          }
+        } else if (c.expect_file) {
+          const p = `${root}/${String(c.expect_file.path).replace(/^\/+/, "")}`;
+          if (!py.FS.analyzePath(p).exists) { status = "产物不符"; actual = `缺少产物 ${c.expect_file.path}`; }
+          else { pass = true; status = "通过"; actual = "产物存在（Pyodide 实跑）"; }
+        } else {
+          pass = true; status = "通过"; actual = runRes.stdout;
+        }
+      }
+      results.push({
+        index: ci,
+        pass,
+        status,
+        expected,
+        actual,
+        time_ms: Math.max(1, Math.round(performance.now() - started)),
+      });
+    } finally {
+      try { await py.runPythonAsync(`_shuhari_rmtree(${JSON.stringify(root)})`); } catch { /* ignore */ }
+    }
+  }
+  return results;
+}
+
 function mockInvoke(cmd: string, args: any = {}): any {
   switch (cmd) {
     case "app_info":
@@ -166,17 +383,9 @@ function mockInvoke(cmd: string, args: any = {}): any {
       };
     case "check_toolchain":
       return { gcc: false, "g++": false, python: true, java: false, go: false, node: true };
-    case "judge": {
-      const cases = Array.isArray(args.cases) ? args.cases : [];
-      return cases.map((c: any, i: number) => ({
-        index: i,
-        pass: true,
-        status: "通过（网页测试模拟）",
-        expected: c.expected_stdout || null,
-        actual: c.expected_stdout || "已生成产物（网页测试模拟）",
-        time_ms: 1,
-      }));
-    }
+    case "judge":
+      // 浏览器预览：懒加载 Pyodide 真实执行 Python（含 pandas），加载失败才回退模拟
+      return runJudgePyodide(args);
     case "ai_chat":
       return "（网页测试环境）AI 助教模拟回答：先看看题目里的报错信息。";
     case "ai_chat_stream": {

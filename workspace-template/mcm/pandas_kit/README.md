@@ -149,4 +149,8 @@ python -m pip install pandas
   - `{"missing":"impute","impute_method":"group_mean","denominator":"total"}`：同上但用均值填补；SJTU 期望 83.67/3/4
   - 其余（未知 `impute_method`、`missing:"keep"+"total"` 等组合、字段不全、文件不存在/非法 JSON）→ **待复核项**（不判你答错，需人工复核）
 - 命名、注释、说明完整性等 → **质量建议**（不阻断通过）
-- 迁移性（换新数据重跑）不会自动验证，始终列为质量建议提醒
+- **迁移性自动重跑**：当全部必需项无阻断、策略可自动校验时，会在临时目录写入同结构新数据（`alpha/beta/gamma` 三校，含重复行、大小写空格、缺考/空值、2024 年）并运行 `pipeline.py`（工作目录=该临时目录，读取 `mcm/pandas_kit/data/level1_contest_raw.csv`，需生成 `cleaned.csv` 与 `summary.csv`）：
+  - keep / impute 口径期望：ALPHA 85 / 2 / 2、BETA 60 / 1 / 3、GAMMA 70 / 1 / 1；drop 口径 BETA total_n=1
+  - 非零退出、超时（60 秒）、缺少产物或数值不符 → **阻断性错误** `migration_failed` / `migration_timeout`
+  - 找不到带 pandas 的 Python 或环境缺包 → **待复核项** `migration_unverified`（不判错）
+- 补充：`pipeline.py` 是完整流程入口（原数据与迁移重跑共用），`cleaned.csv` 需有表头与数据行

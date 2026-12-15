@@ -1,5 +1,12 @@
 # 更新日志
 
+## v1.5.12（2026-12-15）迁移性自动重跑 + 符号链接/重解析点防护 + 浏览器 Pyodide 判题
+- `acceptance_check` 新增**迁移性自动重跑**：无阻断且策略可自动校验时，在临时目录写入同结构新数据（alpha/beta/gamma，含重复/缺考/2024 年等）运行 `submission/pipeline.py`（60 秒超时），校验新生成的 `cleaned.csv`、`summary.csv`（keep/impute: ALPHA 85/2/2、BETA 60/1/3、GAMMA 70/1/1；drop: BETA total_n=1）；非零退出/超时/缺产物/数值不符 → 阻断性错误，Python 或 pandas 不可用 → 待复核
+- 新增 2 个 Rust 迁移性单测（真跑 stdlib Python 脚本：正确泛化通过、硬编码原答案被判 `migration_failed`）；CI build-and-test 增加 setup-python 3.13 + pandas 以保证单测实际执行
+- `teachingsync` 扫描教学材料时跳过符号链接与 Windows 重解析点（junction 等），不跟随目录外内容；新增 Windows junction 单测（无权限创建时跳过）
+- 浏览器预览 `dev-mock`：`judge` 改为懒加载 Pyodide（CDN，含 pandas）真实执行 Python 并按 stdout/expect_csv/expect_file 校验；CDN 加载失败才回退模拟并在 actual 标明（仅 dev 模式，不影响 exe；本沙箱未联网实测）
+- README 更新迁移性约定与期望值
+
 ## v1.5.11（2026-12-15）impute 策略分支自动校验（group_median / group_mean）
 - `acceptance_check` 新增两条独立验证分支：
   - `{"missing":"impute","impute_method":"group_median","denominator":"total"}` → SJTU 84.75/3/4

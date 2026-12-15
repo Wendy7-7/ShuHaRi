@@ -11,6 +11,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 const SUMMARY_COLUMNS: [&str; 4] = ["school", "avg_score", "valid_n", "total_n"];
 /// 默认策略 keep + denominator=valid：缺失/缺考保留在总行数里，不计入有效分数
@@ -43,6 +45,21 @@ const EXPECTED_IMPUTE_MEAN: [(&str, f64, i64, i64); 4] = [
     ("XJTLU", 82.4, 5, 5),
 ];
 const TOL: f64 = 0.011;
+
+/// 迁移性重跑用的同结构新数据（alpha/beta/gamma 三校，含重复行、大小写空格、缺考/空值、2024 年）
+const VARIANT_LEVEL1: &str = "Team ID, School ,Year,Score,Members\nZ01, alpha ,2025,80,3\nZ02,ALPHA,2026,90,3\nZ02,ALPHA,2026,90,3\nZ04,beta ,2024,100,3\nZ05, BETA ,2025,缺考,3\nZ06,BETA,2026,,3\nZ07,Gamma,2025,70,2\nZ08,BETA,2026,60,2\n";
+/// keep / impute（中位数或均值对 BETA 都填 60）口径下的新数据期望
+const VARIANT_EXPECTED_KEEP: [(&str, f64, i64, i64); 3] = [
+    ("ALPHA", 85.0, 2, 2),
+    ("BETA", 60.0, 1, 3),
+    ("GAMMA", 70.0, 1, 1),
+];
+/// drop 口径：BETA 缺失行在分组前删除（total_n=1）
+const VARIANT_EXPECTED_DROP: [(&str, f64, i64, i64); 3] = [
+    ("ALPHA", 85.0, 2, 2),
+    ("BETA", 60.0, 1, 1),
+    ("GAMMA", 70.0, 1, 1),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum PolicyKind {
@@ -270,8 +287,187 @@ fn read_policy(submission: &Path, review: &mut Vec<Issue>) -> PolicyKind {
     }
 }
 
-/// 纯逻辑入口：便于单元测试（meta/dataset 可传 None 跳过原始数据哈希校验）
-pub fn check_submission(meta: Option<&Path>, dataset: Option<&Path>, submission: &Path) -> AcceptanceReport {
+/// 迁移性自动重跑：在临时目录写入同结构新数据，运行 submission/pipeline.py 并校验输出
+fn run_migration(
+    submission: &Path,
+    policy: PolicyKind,
+    blocking: &mut Vec<Issue>,
+    review: &mut Vec<Issue>,
+) {
+    let pipeline = submission.join("pipeline.py");
+    if !pipeline.is_file() {
+        return;
+    }
+    let expected: Option<&[(&str, f64, i64, i64)]> = match policy {
+        PolicyKind::Keep | PolicyKind::ImputeMedian | PolicyKind::ImputeMean => {
+            Some(&VARIANT_EXPECTED_KEEP)
+        }
+        PolicyKind::Drop => Some(&VARIANT_EXPECTED_DROP),
+        PolicyKind::Unsupported => return,
+    };
+    let Some(python) = crate::portable::find_python() else {
+        review.push(issue(
+            "migration_unverified",
+            "未找到带 pandas 的可用 Python，迁移性重跑未执行，待人工复核",
+        ));
+        return;
+    };
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!(
+        "shuhari_accept_mig_{}_{}",
+        std::process::id(),
+        stamp
+    ));
+    let data_dir = tmp.join("mcm/pandas_kit/data");
+    let prepared = (|| -> Result<(), String> {
+        std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+        std::fs::write(data_dir.join("level1_contest_raw.csv"), VARIANT_LEVEL1)
+            .map_err(|e| e.to_string())?;
+        std::fs::copy(&pipeline, tmp.join("pipeline.py")).map_err(|e| e.to_string())?;
+        let pj = submission.join("policy.json");
+        if pj.is_file() {
+            let _ = std::fs::copy(&pj, tmp.join("policy.json"));
+        }
+        Ok(())
+    })();
+    if let Err(e) = prepared {
+        review.push(issue(
+            "migration_unverified",
+            format!("迁移性测试目录准备失败：{e}，待人工复核"),
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        return;
+    }
+    let err_path = tmp.join("_stderr.txt");
+    let err_file = std::fs::File::create(&err_path).ok();
+    let mut cmd = Command::new(&python);
+    cmd.arg("pipeline.py")
+        .current_dir(&tmp)
+        .env("PYTHONIOENCODING", "utf-8")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null());
+    if let Some(f) = err_file {
+        cmd.stderr(f);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            review.push(issue(
+                "migration_unverified",
+                format!("无法启动 Python 做迁移性重跑：{e}，待人工复核"),
+            ));
+            let _ = std::fs::remove_dir_all(&tmp);
+            return;
+        }
+    };
+    let started = Instant::now();
+    let mut exit_ok: Option<bool> = None;
+    let mut timed_out = false;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                exit_ok = Some(status.success());
+                break;
+            }
+            Ok(None) => {
+                if started.elapsed() > Duration::from_secs(60) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    timed_out = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(80));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                review.push(issue(
+                    "migration_unverified",
+                    format!("等待迁移性重跑进程失败：{e}，待人工复核"),
+                ));
+                let _ = std::fs::remove_dir_all(&tmp);
+                return;
+            }
+        }
+    }
+    if timed_out {
+        blocking.push(issue(
+            "migration_timeout",
+            "迁移性重跑超时（60 秒）：pipeline.py 在新数据目录未按时结束",
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        return;
+    }
+    let stderr = std::fs::read_to_string(&err_path).unwrap_or_default();
+    if exit_ok != Some(true) {
+        let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
+        if stderr.contains("ModuleNotFoundError") || stderr.contains("No module named") {
+            review.push(issue(
+                "migration_unverified",
+                format!("迁移性重跑环境缺包（{last}），待人工复核"),
+            ));
+        } else {
+            blocking.push(issue(
+                "migration_failed",
+                format!("迁移性重跑失败：新数据目录运行 pipeline.py 退出码非 0（{last}）"),
+            ));
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+        return;
+    }
+    let cleaned = tmp.join("cleaned.csv");
+    if !cleaned.is_file() {
+        blocking.push(issue(
+            "migration_failed",
+            "迁移性重跑未生成 cleaned.csv（关键流程在新数据下失效）",
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        return;
+    }
+    let summary = tmp.join("summary.csv");
+    if !summary.is_file() {
+        blocking.push(issue(
+            "migration_failed",
+            "迁移性重跑未生成 summary.csv（关键流程在新数据下失效）",
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        return;
+    }
+    let mut mig_blocking = Vec::new();
+    check_summary_csv(&summary, expected, &mut mig_blocking);
+    for mut it in mig_blocking {
+        it.message = format!("迁移性重跑：{}", it.message);
+        if it.code.starts_with("summary_") {
+            it.code = "migration_failed".into();
+        }
+        blocking.push(it);
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+pub fn check_submission(
+    meta: Option<&Path>,
+    dataset: Option<&Path>,
+    submission: &Path,
+) -> AcceptanceReport {
+    check_submission_ex(meta, dataset, submission, true)
+}
+
+/// 纯逻辑入口：便于单元测试（meta/dataset 可传 None 跳过原始数据哈希校验；with_migration=false 跳过重跑）
+pub fn check_submission_ex(
+    meta: Option<&Path>,
+    dataset: Option<&Path>,
+    submission: &Path,
+    with_migration: bool,
+) -> AcceptanceReport {
     let mut blocking = Vec::new();
     let mut review = Vec::new();
     let mut suggestions = Vec::new();
@@ -372,11 +568,10 @@ pub fn check_submission(meta: Option<&Path>, dataset: Option<&Path>, submission:
         }
     }
 
-    // 6) 质量建议：迁移性未自动验证
-    suggestions.push(issue(
-        "migration_not_checked",
-        "本检查只验证原数据交付物；请用同结构新数据重跑 pipeline.py 确认迁移性（未自动验证）",
-    ));
+    // 6) 迁移性自动重跑（仅在必需项无阻断时执行；环境不可用 → 待复核）
+    if with_migration && blocking.is_empty() {
+        run_migration(submission, policy, &mut blocking, &mut review);
+    }
 
     AcceptanceReport {
         passed: blocking.is_empty() && review.is_empty(),
@@ -424,7 +619,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("shuhari_acc_ok_{}", std::process::id()));
         let sub = root.join("submission");
         write_good_submission(&sub);
-        let rep = check_submission(None, None, &sub);
+        let rep = check_submission_ex(None, None, &sub, false);
         assert!(rep.blocking.is_empty(), "blocking: {:?}", rep.blocking);
         // meta 缺失会产生 raw_data_unverified 待复核，所以这里 passed 应为 false，但无阻断项
         assert!(rep.review.iter().any(|i| i.code == "raw_data_unverified"));
@@ -444,7 +639,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(sub.join("data_notes.md"), "# 说明\n只有一句话。\n").unwrap();
-        let rep = check_submission(None, None, &sub);
+        let rep = check_submission_ex(None, None, &sub, false);
         let codes: Vec<&str> = rep.blocking.iter().map(|i| i.code.as_str()).collect();
         assert!(codes.contains(&"deliverable_missing"));
         assert!(codes.contains(&"summary_wrong_value"));
@@ -459,7 +654,7 @@ mod tests {
         let sub = root.join("submission");
         write_good_submission(&sub);
         std::fs::write(sub.join("policy.json"), "{\"missing\":\"impute\",\"denominator\":\"valid\"}").unwrap();
-        let rep = check_submission(None, None, &sub);
+        let rep = check_submission_ex(None, None, &sub, false);
         assert!(rep.blocking.is_empty(), "blocking: {:?}", rep.blocking);
         assert!(rep.review.iter().any(|i| i.code == "policy_unsupported"));
         assert!(!rep.passed);
@@ -480,7 +675,7 @@ mod tests {
             format!("{{\"datasets\":[{{\"id\":\"level1\",\"sha256\":\"{good}\"}}]}}"),
         )
         .unwrap();
-        let rep = check_submission(Some(&meta), Some(&ds), &sub);
+        let rep = check_submission_ex(Some(&meta), Some(&ds), &sub, false);
         assert!(rep.blocking.is_empty(), "blocking: {:?}", rep.blocking);
         assert!(rep.review.is_empty(), "review: {:?}", rep.review);
         assert!(rep.passed);
@@ -499,7 +694,7 @@ mod tests {
             "school,avg_score,valid_n,total_n\nHIT,79.25,4,4\nNUAA,77.0,1,1\nSJTU,83.67,3,3\nXJTLU,82.4,5,5\n",
         )
         .unwrap();
-        let rep = check_submission(None, None, &sub);
+        let rep = check_submission_ex(None, None, &sub, false);
         assert!(rep.blocking.is_empty(), "drop expected blocking empty: {:?}", rep.blocking);
         assert!(!rep.review.iter().any(|i| i.code == "policy_unsupported"));
 
@@ -509,7 +704,7 @@ mod tests {
             "school,avg_score,valid_n,total_n\nHIT,79.25,4,4\nNUAA,77.0,1,2\nSJTU,83.67,3,4\nXJTLU,82.4,5,5\n",
         )
         .unwrap();
-        let rep2 = check_submission(None, None, &sub);
+        let rep2 = check_submission_ex(None, None, &sub, false);
         assert!(rep2.blocking.iter().any(|i| i.code == "summary_wrong_value"));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -520,7 +715,7 @@ mod tests {
         let sub = root.join("submission");
         write_good_submission(&sub);
         std::fs::write(sub.join("policy.json"), "{\"missing\":\"keep\",\"denominator\":\"total\"}").unwrap();
-        let rep = check_submission(None, None, &sub);
+        let rep = check_submission_ex(None, None, &sub, false);
         assert!(rep.blocking.is_empty(), "blocking: {:?}", rep.blocking);
         assert!(rep.review.iter().any(|i| i.code == "policy_unsupported"));
         let _ = std::fs::remove_dir_all(&root);
@@ -532,7 +727,7 @@ mod tests {
         let sub = root.join("submission");
         write_good_submission(&sub);
         std::fs::remove_file(sub.join("policy.json")).unwrap();
-        let rep = check_submission(None, None, &sub);
+        let rep = check_submission_ex(None, None, &sub, false);
         assert!(rep.blocking.is_empty());
         assert!(rep.review.iter().any(|i| i.code == "policy_missing"));
         let _ = std::fs::remove_dir_all(&root);
@@ -551,7 +746,7 @@ mod tests {
             "{\"datasets\":[{\"id\":\"level1\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"}]}",
         )
         .unwrap();
-        let rep = check_submission(Some(&meta), Some(&ds), &sub);
+        let rep = check_submission_ex(Some(&meta), Some(&ds), &sub, false);
         assert!(rep.blocking.iter().any(|i| i.code == "raw_data_modified"));
         assert!(!rep.passed);
 
@@ -562,7 +757,7 @@ mod tests {
             format!("{{\"datasets\":[{{\"id\":\"level1\",\"sha256\":\"{good}\"}}]}}"),
         )
         .unwrap();
-        let rep2 = check_submission(Some(&meta), Some(&ds), &sub);
+        let rep2 = check_submission_ex(Some(&meta), Some(&ds), &sub, false);
         assert!(!rep2.blocking.iter().any(|i| i.code == "raw_data_modified"));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -583,7 +778,7 @@ mod tests {
             "school,avg_score,valid_n,total_n\nHIT,79.25,4,4\nNUAA,77.0,1,2\nSJTU,84.75,3,4\nXJTLU,82.4,5,5\n",
         )
         .unwrap();
-        let rep = check_submission(None, None, &sub);
+        let rep = check_submission_ex(None, None, &sub, false);
         assert!(rep.blocking.is_empty(), "median blocking: {:?}", rep.blocking);
         assert!(!rep.review.iter().any(|i| i.code == "policy_unsupported"));
 
@@ -593,7 +788,7 @@ mod tests {
             "school,avg_score,valid_n,total_n\nHIT,79.25,4,4\nNUAA,77.0,1,2\nSJTU,83.67,3,4\nXJTLU,82.4,5,5\n",
         )
         .unwrap();
-        let rep2 = check_submission(None, None, &sub);
+        let rep2 = check_submission_ex(None, None, &sub, false);
         assert!(rep2.blocking.iter().any(|i| i.code == "summary_wrong_value"));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -609,7 +804,7 @@ mod tests {
         )
         .unwrap();
         // 均值填补后期望 SJTU 83.67/3/4（与 keep 基线巧合同值）
-        let rep = check_submission(None, None, &sub);
+        let rep = check_submission_ex(None, None, &sub, false);
         assert!(rep.blocking.is_empty(), "mean blocking: {:?}", rep.blocking);
         assert!(!rep.review.iter().any(|i| i.code == "policy_unsupported"));
 
@@ -619,7 +814,7 @@ mod tests {
             "school,avg_score,valid_n,total_n\nHIT,79.25,4,4\nNUAA,77.0,1,2\nSJTU,84.75,3,4\nXJTLU,82.4,5,5\n",
         )
         .unwrap();
-        let rep2 = check_submission(None, None, &sub);
+        let rep2 = check_submission_ex(None, None, &sub, false);
         assert!(rep2.blocking.iter().any(|i| i.code == "summary_wrong_value"));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -634,9 +829,103 @@ mod tests {
             "{\"missing\":\"impute\",\"impute_method\":\"ffill\",\"denominator\":\"total\"}",
         )
         .unwrap();
-        let rep = check_submission(None, None, &sub);
+        let rep = check_submission_ex(None, None, &sub, false);
         assert!(rep.blocking.is_empty(), "blocking: {:?}", rep.blocking);
         assert!(rep.review.iter().any(|i| i.code == "policy_unsupported"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const MIGRATABLE_PIPELINE: &str = r#"import csv
+src = "mcm/pandas_kit/data/level1_contest_raw.csv"
+rows = []
+seen = set()
+with open(src, encoding="utf-8-sig", newline="") as f:
+    rd = csv.reader(f)
+    header = [h.strip() for h in next(rd)]
+    si = header.index("School"); yi = header.index("Year"); sci = header.index("Score")
+    for r in rd:
+        key = tuple(x.strip() for x in r)
+        if key in seen:
+            continue
+        seen.add(key)
+        school = r[si].strip().upper()
+        try:
+            year = int(float(r[yi].strip()))
+        except Exception:
+            continue
+        if year not in (2025, 2026):
+            continue
+        try:
+            score = float(r[sci].strip())
+        except Exception:
+            score = None
+        rows.append((school, score))
+groups = {}
+for school, score in rows:
+    groups.setdefault(school, []).append(score)
+with open("cleaned.csv", "w", encoding="utf-8", newline="") as f:
+    w = csv.writer(f); w.writerow(["school", "score"])
+    for school, score in rows:
+        w.writerow([school, "" if score is None else score])
+with open("summary.csv", "w", encoding="utf-8", newline="") as f:
+    w = csv.writer(f); w.writerow(["school", "avg_score", "valid_n", "total_n"])
+    for school in sorted(groups):
+        vals = [v for v in groups[school] if v is not None]
+        avg = round(sum(vals) / len(vals), 2) if vals else 0
+        w.writerow([school, avg, len(vals), len(groups[school])])
+"#;
+
+    fn write_migratable_submission(dir: &Path) {
+        write_good_submission(dir);
+        std::fs::write(dir.join("pipeline.py"), MIGRATABLE_PIPELINE).unwrap();
+    }
+
+    #[test]
+    fn migration_rerun_passes_on_variant_data() {
+        if crate::portable::find_python().is_none() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("shuhari_acc_migok_{}", std::process::id()));
+        let sub = root.join("submission");
+        write_migratable_submission(&sub);
+        let rep = check_submission_ex(None, None, &sub, true);
+        assert!(rep.blocking.is_empty(), "blocking: {:?}", rep.blocking);
+        assert!(
+            !rep.review.iter().any(|i| i.code == "migration_unverified"),
+            "review: {:?}",
+            rep.review
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migration_rerun_detects_hardcoded_outputs() {
+        if crate::portable::find_python().is_none() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("shuhari_acc_migbad_{}", std::process::id()));
+        let sub = root.join("submission");
+        write_good_submission(&sub);
+        std::fs::write(
+            sub.join("pipeline.py"),
+            r#"import csv
+open("cleaned.csv", "w", encoding="utf-8").write("a,b\n1,2\n")
+with open("summary.csv", "w", encoding="utf-8", newline="") as f:
+    w = csv.writer(f)
+    w.writerow(["school", "avg_score", "valid_n", "total_n"])
+    w.writerow(["HIT", 79.25, 4, 4])
+    w.writerow(["NUAA", 77.0, 1, 2])
+    w.writerow(["SJTU", 83.67, 3, 4])
+    w.writerow(["XJTLU", 82.4, 5, 5])
+"#,
+        )
+        .unwrap();
+        let rep = check_submission_ex(None, None, &sub, true);
+        assert!(
+            rep.blocking.iter().any(|i| i.code == "migration_failed"),
+            "blocking: {:?}",
+            rep.blocking
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

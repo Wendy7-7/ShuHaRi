@@ -18,6 +18,13 @@ jobs:
         with:
           node-version: 20
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: 安装 pandas（供 acceptance 迁移性重跑单测）
+        run: python -m pip install pandas
+
       - name: 安装前端依赖
         run: npm install
 
