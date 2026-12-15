@@ -624,6 +624,7 @@ pub fn delete_questions_by_langs(db: &Db, langs: Vec<String>) -> Result<usize, S
 #[cfg(test)]
 mod persistence_tests {
     use super::*;
+    use rusqlite::params;
 
     /// P1 门槛：应用重启（关闭并重新打开数据库）后，学习记录仍然正确
     #[test]
