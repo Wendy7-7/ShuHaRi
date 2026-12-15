@@ -1,5 +1,9 @@
 # 更新日志
 
+## v1.5.8（2026-12-15）课程一致性校验修复（Windows CRLF 哈希归一）
+- `test-course-consistency.py`：数据资产 SHA-256 在行尾统一为 LF 后计算，修复 Windows CI 检出 CRLF 导致 level1 哈希不匹配、content-check 失败
+- 同步更新 `pandas_course_meta.json` 的 level1（及说明）哈希口径
+
 ## v1.5.7（2026-12-15）课程元数据/一致性校验 + 复习调度 + 迁移回退测试
 - 新增课程元数据 `mcm/pandas_course_meta.json`：schema 1.1、内容版本 1.2、7 个数据资产 SHA-256、15 单元题号/判题类型/验证状态、复习间隔 1/3/7/14 天、缺失值政策
 - 新增 `scripts/test-course-consistency.py` 并加入 CI `content-check`：校验 15 单元、13 题、7 资产哈希、教程引用存在、判题类型与前端学习地图映射一致

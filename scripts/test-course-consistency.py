@@ -55,7 +55,8 @@ def main():
         p = TPL / ds["path"]
         if not p.is_file():
             fail(f"数据资产缺失: {ds['path']}")
-        actual = hashlib.sha256(p.read_bytes()).hexdigest()
+        # 行尾统一为 LF 再算哈希：Windows CI checkout 常把文本转成 CRLF
+        actual = hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
         if actual != ds["sha256"]:
             fail(f"数据资产哈希不一致: {ds['id']} {actual} != {ds['sha256']}")
     if len(meta.get("datasets") or []) != 7:
