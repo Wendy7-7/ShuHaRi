@@ -4,12 +4,24 @@ import { useT } from "../i18n";
 import { api, type Question } from "../api";
 import { useApp } from "../store";
 import { DAY_QUESTIONS, STATUS_LABEL, STATUS_ORDER, type UnitStatus } from "../courseMeta";
-import { loadProgress, loadViewedDays, recordViewedDay, type ProgressMap, type ViewedDays } from "../progress";
+import {
+  isReviewDue,
+  isSnoozed,
+  loadProgress,
+  loadSnoozes,
+  loadViewedDays,
+  recordViewedDay,
+  snoozeDay,
+  type ProgressMap,
+  type SnoozeMap,
+  type ViewedDays,
+} from "../progress";
 import "./CourseMap.css";
 
 interface CourseTask {
   id: string;
   instruction: string;
+  hints?: Record<string, string>;
 }
 
 interface CourseDay {
@@ -21,20 +33,19 @@ interface CourseDay {
   tasks?: CourseTask[];
 }
 
-const STALE_MS = 7 * 24 * 3600 * 1000;
-
 function statusOf(
   day: number,
   qids: string[],
   progress: ProgressMap,
   viewed: ViewedDays,
   solvedIds: string[],
+  snoozes: SnoozeMap,
 ): UnitStatus {
   let anyPass = false;
   let anyVariant = false;
   let anyAttempt = false;
   let failLast = false;
-  let stale = false;
+  let due = false;
   for (const qid of qids) {
     const p = progress[qid];
     if (p) {
@@ -42,14 +53,14 @@ function statusOf(
       if (p.passes > 0 || p.variantPasses > 0) anyPass = true;
       if (p.variantPasses > 0) anyVariant = true;
       if (p.lastOutcome === "fail") failLast = true;
-      const at = Date.parse(p.lastAt);
-      if (!Number.isNaN(at) && Date.now() - at > STALE_MS) stale = true;
+      if (isReviewDue(p)) due = true;
     } else if (solvedIds.includes(qid)) {
       // 旧版本只记录 solved_ids：保留为独立完成，但不算迁移通过
       anyPass = true;
     }
   }
-  if (anyPass && (stale || failLast)) return "review";
+  const snoozed = isSnoozed(snoozes, day);
+  if (anyPass && (failLast || due) && !snoozed) return "review";
   if (anyVariant) return "migrated";
   if (anyPass) return "solo";
   if (viewed[String(day)] || anyAttempt) return "followed";
@@ -64,18 +75,21 @@ export default function CourseMap() {
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState<ProgressMap>({});
   const [viewed, setViewed] = useState<ViewedDays>({});
+  const [snoozes, setSnoozes] = useState<SnoozeMap>({});
   const [solvedIds, setSolvedIds] = useState<string[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
 
   const reload = async () => {
-    const [p, v, solvedRaw, qs] = await Promise.all([
+    const [p, v, sn, solvedRaw, qs] = await Promise.all([
       loadProgress(),
       loadViewedDays(),
+      loadSnoozes(),
       api.kvGet("solved_ids").catch(() => null),
       api.listQuestions().catch(() => [] as Question[]),
     ]);
     setProgress(p);
     setViewed(v);
+    setSnoozes(sn);
     try {
       setSolvedIds(solvedRaw ? (JSON.parse(solvedRaw) as string[]) : []);
     } catch {
@@ -124,10 +138,10 @@ export default function CourseMap() {
     () =>
       days.map((d) => {
         const qids = (DAY_QUESTIONS[d.day] ?? []).filter((id) => qTitle.has(id) || solvedIds.includes(id));
-        const status = statusOf(d.day, qids, progress, viewed, solvedIds);
+        const status = statusOf(d.day, qids, progress, viewed, solvedIds, snoozes);
         return { d, qids, status };
       }),
-    [days, progress, viewed, solvedIds, qTitle],
+    [days, progress, viewed, solvedIds, snoozes, qTitle],
   );
 
   const counts = useMemo(() => {
@@ -152,7 +166,7 @@ export default function CourseMap() {
       <div className="cm-header">
         <h2>{t("学习地图 · pandas 15 单元")}</h2>
         <p className="hint-text">
-          {t("状态按证据计算：跟做完成=看过教程或尝试过；独立完成=普通用例通过；迁移通过=变体通过；待复习=通过后超过 7 天或最近一次未通过。")}
+          {t("状态按证据计算：跟做完成=看过教程或尝试过；独立完成=普通用例通过；迁移通过=变体通过；待复习=通过后超过复习间隔（1/3/7/14 天）或最近一次未通过；可手动延后 3 天。")}
         </p>
         <div className="cm-summary">
           {STATUS_ORDER.map((s) => (
@@ -190,7 +204,19 @@ export default function CourseMap() {
                   <summary>{t("本单元任务")}（{d.tasks.length}）</summary>
                   <ul>
                     {d.tasks.map((tk) => (
-                      <li key={tk.id}>{tk.instruction}</li>
+                      <li key={tk.id}>
+                        {tk.instruction}
+                        {tk.hints && Object.keys(tk.hints).length > 0 && (
+                          <details className="cm-hints">
+                            <summary>{t("提示")}</summary>
+                            {Object.entries(tk.hints).map(([lv, txt]) => (
+                              <div key={lv} className="cm-hint-line">
+                                {lv.toUpperCase()}：{txt}
+                              </div>
+                            ))}
+                          </details>
+                        )}
+                      </li>
                     ))}
                   </ul>
                 </details>
@@ -204,6 +230,15 @@ export default function CourseMap() {
                 {qids.length > 0 && (
                   <button className="btn-sm" onClick={goPractice}>
                     {t("去题库练习")}
+                  </button>
+                )}
+                {status === "review" && (
+                  <button
+                    className="btn-sm"
+                    title={t("手动跳过本次复习，3 天后再提醒")}
+                    onClick={() => void snoozeDay(d.day).then(reload)}
+                  >
+                    {t("稍后复习（3 天）")}
                   </button>
                 )}
               </div>

@@ -91,3 +91,11 @@
   display: flex;
   gap: 8px;
 }
+.cm-hints {
+  margin-top: 4px;
+  opacity: 0.85;
+}
+.cm-hint-line {
+  font-size: 12px;
+  margin: 2px 0 0 10px;
+}

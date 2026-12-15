@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.1",
+  "module_id": "pandas",
+  "title": "pandas 美赛数据科学模块（15 单元）",
+  "content_version": "1.2",
+  "run_cwd": "workspace_root",
+  "datasets": [
+    {
+      "id": "level1",
+      "path": "mcm/pandas_kit/data/level1_contest_raw.csv",
+      "sha256": "c869f38fcad77be17f37b1e1930bf0003c5eb3c4b1a73276cdd9a4e466a3e933",
+      "sealed": false
+    },
+    {
+      "id": "level2_scores",
+      "path": "mcm/pandas_kit/data/level2_scores_raw.csv",
+      "sha256": "f456485e1b8a42cd9a5fed85e1b2bd5e1a0f19aaff33d783a08e363c532b549f",
+      "sealed": false
+    },
+    {
+      "id": "level2_teams",
+      "path": "mcm/pandas_kit/data/level2_teams_raw.csv",
+      "sha256": "25a1a2c50839fc4a6b851aeff68cf890e736da5616bad75a51a47e7d6e337922",
+      "sealed": false
+    },
+    {
+      "id": "practice_single",
+      "path": "mcm/pandas_kit/data/practice_single.csv",
+      "sha256": "c5e36141cf85ad4287c8da6d4be9eb43db525c747583829b1a0280bbc641c3bd",
+      "sealed": false
+    },
+    {
+      "id": "practice_info",
+      "path": "mcm/pandas_kit/data/practice_info.csv",
+      "sha256": "09808b5b567faacb661730d511f8115d6caee8f41b4f60a403a5c61accb2d443",
+      "sealed": false
+    },
+    {
+      "id": "exam_main",
+      "path": "mcm/pandas_kit/data/exam_main.csv",
+      "sha256": "5a6789ef238ad597140dbd292fa3831f3446ff8b0a69ba7c6813f99ad478a514",
+      "sealed": true
+    },
+    {
+      "id": "exam_info",
+      "path": "mcm/pandas_kit/data/exam_info.csv",
+      "sha256": "b0b8ebe3785ded033e90dfe0f4e0371abe80d3da5deb62e518f7193a219ecb41",
+      "sealed": true
+    }
+  ],
+  "units": [
+    { "day": 1, "question_ids": ["py-mcm-01"], "judge_types": ["output_contains"], "validation_status": "verified_reference_run" },
+    { "day": 2, "question_ids": ["py-mcm-04"], "judge_types": ["output_contains"], "validation_status": "verified_reference_run" },
+    { "day": 3, "question_ids": ["py-mcm-03", "py-mcm-05"], "judge_types": ["output_contains", "output_contains"], "validation_status": "verified_reference_run" },
+    { "day": 4, "question_ids": [], "judge_types": [], "validation_status": "tutorial_only" },
+    { "day": 5, "question_ids": [], "judge_types": [], "validation_status": "tutorial_only" },
+    { "day": 6, "question_ids": ["py-mcm-02", "py-mcm-05"], "judge_types": ["output_contains", "output_contains"], "validation_status": "verified_reference_run" },
+    { "day": 7, "question_ids": ["py-mcm-06"], "judge_types": ["output_contains"], "validation_status": "verified_reference_run" },
+    { "day": 8, "question_ids": ["py-mcm-03"], "judge_types": ["output_contains"], "validation_status": "verified_reference_run" },
+    { "day": 9, "question_ids": ["py-mcm-12"], "judge_types": ["expect_csv"], "validation_status": "verified_reference_run" },
+    { "day": 10, "question_ids": ["py-mcm-08", "py-mcm-09"], "judge_types": ["output_contains", "output_contains"], "validation_status": "verified_reference_run" },
+    { "day": 11, "question_ids": ["py-mcm-07", "py-mcm-10", "py-mcm-11"], "judge_types": ["output_contains", "output_contains", "expect_csv"], "validation_status": "verified_reference_run" },
+    { "day": 12, "question_ids": ["py-mcm-10", "py-mcm-11"], "judge_types": ["output_contains", "expect_csv"], "validation_status": "verified_reference_run" },
+    { "day": 13, "question_ids": [], "judge_types": [], "validation_status": "tutorial_only" },
+    { "day": 14, "question_ids": ["py-mcm-13"], "judge_types": ["expect_csv"], "validation_status": "verified_reference_run" },
+    { "day": 15, "question_ids": [], "judge_types": [], "validation_status": "tutorial_only" }
+  ],
+  "hints_policy": { "levels": ["l1", "l2"], "editorial": "static_answer_allowed" },
+  "missing_value_policy": "空单元格=缺失；字面量 NaN/null/空白不作缺失；空字符串等价缺失；数字 0 不匹配空单元格",
+  "review_schedule_days": [1, 3, 7, 14],
+  "note": "pandas_course.json 是教程内容权威源；本文件为机器可读课程元数据（schema/资产哈希/题号与判题类型/验证状态）。"
+}

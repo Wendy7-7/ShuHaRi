@@ -84,6 +84,25 @@ pub fn sync_from(src_root: &Path, workspace: &Path, backup_root: &Path) -> Resul
     Ok((updated, skipped))
 }
 
+/// 从同步前备份目录恢复教学材料（回退）。返回恢复的文件数。
+pub fn restore_from_backup(backup_root: &Path, workspace: &Path) -> Result<usize, String> {
+    if !backup_root.is_dir() {
+        return Err("备份目录不存在".into());
+    }
+    let mut files = Vec::new();
+    collect_files(backup_root, backup_root, &mut files)?;
+    let mut restored = 0usize;
+    for (src, rel) in files {
+        let dst = workspace.join(&rel);
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::copy(&src, &dst).map_err(|e| format!("恢复失败 {}: {e}", dst.display()))?;
+        restored += 1;
+    }
+    Ok(restored)
+}
+
 #[tauri::command]
 pub fn sync_teaching_materials(workspace: String) -> Result<serde_json::Value, String> {
     let ws = PathBuf::from(workspace.trim());
@@ -155,6 +174,39 @@ mod tests {
         let (updated2, skipped2) = sync_from(&src, &ws, &backup).unwrap();
         assert_eq!(updated2, 0);
         assert_eq!(skipped2, 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn restore_backup_rolls_back_changes() {
+        let root = std::env::temp_dir().join(format!("shuhari_restore_test_{}", std::process::id()));
+        let src = root.join("src");
+        let ws = root.join("ws");
+        let backup = root.join("bak");
+        std::fs::create_dir_all(src.join("mcm/pandas_kit")).unwrap();
+        std::fs::create_dir_all(ws.join("mcm/pandas_kit")).unwrap();
+        std::fs::write(src.join("mcm/pandas_kit/a.md"), "new").unwrap();
+        std::fs::write(ws.join("mcm/pandas_kit/a.md"), "old").unwrap();
+        sync_from(&src, &ws, &backup).unwrap();
+        assert_eq!(std::fs::read_to_string(ws.join("mcm/pandas_kit/a.md")).unwrap(), "new");
+        std::fs::write(ws.join("mcm/pandas_kit/a.md"), "edited-after-sync").unwrap();
+        let n = restore_from_backup(&backup, &ws).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(std::fs::read_to_string(ws.join("mcm/pandas_kit/a.md")).unwrap(), "old");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sync_reports_error_when_target_cannot_be_written() {
+        let root = std::env::temp_dir().join(format!("shuhari_syncfail_test_{}", std::process::id()));
+        let src = root.join("src");
+        let ws = root.join("ws");
+        let backup = root.join("bak");
+        std::fs::create_dir_all(src.join("mcm/pandas_kit")).unwrap();
+        std::fs::create_dir_all(ws.join("mcm/pandas_kit/a.md")).unwrap(); // 目标路径被目录占用，拷贝必失败
+        std::fs::write(src.join("mcm/pandas_kit/a.md"), "new").unwrap();
+        let res = sync_from(&src, &ws, &backup);
+        assert!(res.is_err(), "写入失败时应返回 Err 而不是 panic 或静默成功");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

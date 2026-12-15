@@ -90,3 +90,5 @@ jobs:
         run: python -m pip install pandas
       - name: pandas 内容回归
         run: python scripts/test-pandas-content.py
+      - name: 课程一致性（15 单元 / 13 题 / 7 资产哈希 / 教程与映射）
+        run: python scripts/test-course-consistency.py
